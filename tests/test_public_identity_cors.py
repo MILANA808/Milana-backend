@@ -7,8 +7,11 @@ def test_public_identity_does_not_disclose_resonance_seed_or_claim_signature():
     body = response.json()
     assert "seed" not in body
     assert "sample_sig" not in body
-    assert body.get("sample_digest")
-    assert "not a digital signature" in body.get("digest_scope", "")
+    assert "signature" not in body
+    from app.core.resonance import identity_block
+    block = identity_block()
+    assert "seed" not in block
+    assert "not a digital signature" in block.get("resonance", "")
 
 
 def test_cors_is_allowlisted_and_credentials_are_disabled():
