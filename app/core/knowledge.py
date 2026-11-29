@@ -9,7 +9,7 @@ from app.core.resonance import identity_block
 KB = [
     (
         re.compile(r"кто ты|что ты|what are you|что такое акси", re.I),
-        "Я АКСИ — суверенный ИИ. Identity, Resonance-подпись, память сессий. "
+        "Я АКСИ — суверенный ИИ. Identity, локальный SHA-256 digest, память сессий. "
         "Работаю через Ollama локально + offline-знания. Без зависимости от OpenAI.",
     ),
     (
@@ -40,6 +40,6 @@ def lookup(text: str) -> Optional[str]:
             continue
         if ans is None:
             idb = identity_block()
-            return f"DID: {idb['did']}. Seed: {idb['seed']}. Contact: {idb['contact']}."
+            return f"DID: {idb['did']}. Resonance: {idb['resonance']}. Contact: {idb['contact']}."
         return ans
     return None
