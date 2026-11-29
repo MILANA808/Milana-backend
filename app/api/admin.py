@@ -13,7 +13,7 @@ from app.core.reputation import compute_eqs
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-ADMIN_TOKEN = os.getenv("AKSI_ADMIN_TOKEN", "aksi-admin-dev")
+ADMIN_TOKEN = os.getenv("AKSI_ADMIN_TOKEN", "").strip()
 
 
 def _require_admin(authorization: Optional[str], x_admin_token: Optional[str]) -> None:
@@ -22,6 +22,8 @@ def _require_admin(authorization: Optional[str], x_admin_token: Optional[str]) -
         token = authorization[7:]
     if x_admin_token:
         token = x_admin_token
+    if not ADMIN_TOKEN:
+        raise HTTPException(503, "admin API disabled: configure AKSI_ADMIN_TOKEN in deployment secrets")
     if token != ADMIN_TOKEN:
         raise HTTPException(401, "admin token required (AKSI_ADMIN_TOKEN)")
 
