@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import hashlib
+import hmac
 import secrets
 
 # Lazy import for jose
@@ -81,13 +82,20 @@ class JWTAuth:
             algorithm: JWT algorithm (default: HS256)
             access_token_expire_minutes: Token expiration time in minutes
         """
-        self.secret_key = secret_key or settings.jwt_secret_key
+        self.secret_key = (secret_key if secret_key is not None else settings.jwt_secret_key).strip()
         self.algorithm = algorithm or settings.jwt_algorithm
         self.access_token_expire_minutes = (
             access_token_expire_minutes or
             settings.jwt_access_token_expire_minutes
         )
         self._users_db = {}  # In-memory user storage (replace with DB in production)
+
+    def _require_signing_secret(self) -> None:
+        if len(self.secret_key) < 32 or self.secret_key in {"aksi-secret-key-change-in-production", "CHANGE_ME_NOW"}:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AKSI_JWT_SECRET_KEY must be configured with at least 32 random characters",
+            )
 
     def create_access_token(
         self,
@@ -104,6 +112,7 @@ class JWTAuth:
         Returns:
             Encoded JWT token string
         """
+        self._require_signing_secret()
         JWTError, jwt = _get_jose()
 
         if jwt is None:
@@ -135,6 +144,8 @@ class JWTAuth:
         Returns:
             TokenData if valid, None otherwise
         """
+        if len(self.secret_key) < 32 or self.secret_key in {"aksi-secret-key-change-in-production", "CHANGE_ME_NOW"}:
+            return None
         JWTError, jwt = _get_jose()
 
         if jwt is None:
@@ -165,31 +176,25 @@ class JWTAuth:
             return None
 
     def hash_password(self, password: str) -> str:
-        """
-        Hash password using SHA-256.
-
-        In production, use bcrypt or argon2.
-
-        Args:
-            password: Plain text password
-
-        Returns:
-            Hashed password
-        """
-        return hashlib.sha256(password.encode()).hexdigest()
+        """Hash a password with a random salt and PBKDF2-HMAC-SHA256."""
+        salt = secrets.token_bytes(16)
+        iterations = 310_000
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+        return "pbkdf2_sha256$" + str(iterations) + "$" + salt.hex() + "$" + digest.hex()
 
     def verify_password(self, plain_password: str, hashed_password: str) -> bool:
-        """
-        Verify password against hash.
-
-        Args:
-            plain_password: Plain text password
-            hashed_password: Hashed password to verify against
-
-        Returns:
-            True if password matches
-        """
-        return self.hash_password(plain_password) == hashed_password
+        """Constant-time verification of the PBKDF2 password format."""
+        try:
+            scheme, iteration_text, salt_hex, expected = hashed_password.split("$", 3)
+            iterations = int(iteration_text)
+            if scheme != "pbkdf2_sha256" or not 100_000 <= iterations <= 2_000_000:
+                return False
+            actual = hashlib.pbkdf2_hmac(
+                "sha256", plain_password.encode("utf-8"), bytes.fromhex(salt_hex), iterations
+            ).hex()
+            return hmac.compare_digest(actual, expected)
+        except (ValueError, TypeError):
+            return False
 
     def register_user(
         self,
