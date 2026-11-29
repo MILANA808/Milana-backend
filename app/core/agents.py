@@ -26,7 +26,7 @@ class AgentResult:
     ok: bool = True
     meta: Dict[str, Any] = field(default_factory=dict)
     def signed(self) -> Dict[str, Any]:
-        return {"agent": self.agent, "task": self.task, "answer": self.answer, "ok": self.ok, "meta": self.meta, "signature": sign_short(f"{self.agent}|{self.answer}")[:24], "ts": datetime.utcnow().isoformat() + "Z"}
+        return {"agent": self.agent, "task": self.task, "answer": self.answer, "ok": self.ok, "meta": self.meta, "digest": sign_short(f"{self.agent}|{self.answer}")[:24], "digest_alg": "SHA-256 (non-authenticating)", "ts": datetime.utcnow().isoformat() + "Z"}
 
 class BaseAgent:
     name = "base"
@@ -130,4 +130,4 @@ async def run_swarm(task: str, context: Optional[str] = None) -> Dict[str, Any]:
             blocked = True
             break
     summary_parts = [f"[{x['agent']}] {x['answer'][:220]}" for x in results]
-    return {"ok": not blocked, "task": task, "agents_run": [x["agent"] for x in results], "results": results, "summary": "\n\n".join(summary_parts), "signature": sign_short(task + str(len(results)))[:24]}
+    return {"ok": not blocked, "task": task, "agents_run": [x["agent"] for x in results], "results": results, "summary": "\n\n".join(summary_parts), "digest": sign_short(task + str(len(results)))[:24], "digest_alg": "SHA-256 (non-authenticating)"}
