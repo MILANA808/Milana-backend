@@ -19,7 +19,7 @@ class AKSISettings(BaseSettings):
     serper_api_key: Optional[str] = None
 
     # JWT Settings
-    jwt_secret_key: str = "aksi-secret-key-change-in-production"
+    jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 30
 
