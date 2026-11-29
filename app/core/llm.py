@@ -121,7 +121,7 @@ async def generate(
     memory.append(sid, "user", message)
     if raw:
         memory.append(sid, "assistant", raw)
-        yield raw + f"\n\n🔏 {sign_short(raw)}"
+        yield raw + f"\n\nSHA-256 digest (not a signature): {sign_short(raw)}"
         return
 
     idb = identity_block()
@@ -135,4 +135,4 @@ async def generate(
             f"OPENAI_API_KEY или подключите Ollama (модель: {OLLAMA_MODEL}). DID: {idb.get('did')}."
         )
     memory.append(sid, "assistant", fallback)
-    yield fallback + f"\n\n🔏 {sign_short(fallback)}"
+    yield fallback + f"\n\nSHA-256 digest (not a signature): {sign_short(fallback)}"

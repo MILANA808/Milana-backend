@@ -11,5 +11,6 @@ router = APIRouter(tags=["identity"])
 async def identity():
     block = identity_block()
     block["memory"] = memory.stats()
-    block["sample_sig"] = sign_short("АКСИ online")
+    block["sample_digest"] = sign_short("АКСИ online")
+    block["digest_scope"] = "integrity label only; not a digital signature or proof of authorship"
     return block
