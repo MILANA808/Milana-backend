@@ -18,6 +18,13 @@ MAX_PER_SESSION = 200
 _lock = RLock()
 
 
+def _require_session_id(session_id: str) -> str:
+    sid = str(session_id or "").strip()
+    if not sid or sid.lower() == "default":
+        raise ValueError("A unique session_id is required; shared default sessions are disabled")
+    return sid
+
+
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH), timeout=30)
@@ -47,7 +54,7 @@ def init() -> None:
 
 
 def append(session_id: str, role: str, content: str) -> None:
-    sid = session_id or "default"
+    sid = _require_session_id(session_id)
     init()
     with _lock, _connect() as conn:
         conn.execute(
