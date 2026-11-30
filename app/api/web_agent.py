@@ -330,23 +330,3 @@ async def stop(task_id:str, authorization: str | None = Header(None)):
     t=TASKS.get(task_id) or load_task(task_id)
     require_task_owner(t, user_id)
     t["stop_requested"]=True; t["status"]="STOPPED"; event(t,"Выполнение остановлено пользователем.","stopped"); return {"ok":True,"task":t}
-@router.get("/tasks/{task_id}")
-async def get_task(task_id:str):
-    t=TASKS.get(task_id) or load_task(task_id)
-    if not t: raise HTTPException(404,"Task not found")
-    TASKS[task_id]=t; return {"ok":True,"task":t}
-
-@router.get("/tasks")
-async def tasks(limit:int=20): return {"ok":True,"tasks":list_recent(limit)}
-
-@router.get("/tasks/{task_id}/sampling")
-async def sampling(task_id:str):
-    t=TASKS.get(task_id) or load_task(task_id)
-    if not t: raise HTTPException(404,"Task not found")
-    return {"ok":True,"sampling":finalize_sampling(t),"checkpoints":(t.get("sampling") or {}).get("checkpoints",[])}
-
-@router.post("/tasks/{task_id}/stop")
-async def stop(task_id:str):
-    t=TASKS.get(task_id) or load_task(task_id)
-    if not t: raise HTTPException(404,"Task not found")
-    t["stop_requested"]=True; t["status"]="STOPPED"; event(t,"Выполнение остановлено пользователем.","stopped"); return {"ok":True,"task":t}
