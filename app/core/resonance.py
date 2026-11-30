@@ -7,7 +7,15 @@ from datetime import datetime
 from typing import Dict
 
 RESONANCE_SEED = os.getenv("RESONANCE_SEED", "AKSI_DIMAX_v3_2026")  # Public compatibility label; never a secret.
-DID = os.getenv("AKSI_DID", "did:aksi:ed25519:sovereign-2026")
+def get_did() -> str | None:
+    """Return the DID derived from the active Ed25519 public key, never a placeholder."""
+    try:
+        from app.core.crypto import get_crypto
+        return get_crypto().get_did()
+    except Exception:
+        return None
+
+
 CONTACT = "aksilove@internet.ru"
 
 
@@ -23,7 +31,7 @@ def sign_short(text: str, n: int = 32) -> str:
 
 def identity_block() -> Dict:
     return {
-        "did": DID,
+        "did": get_did(),
         "contact": CONTACT,
         "agent": "АКСИ",
         "creator": "AKSI Project",
