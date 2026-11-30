@@ -66,8 +66,8 @@ def _sse_response(body: ChatBody) -> StreamingResponse:
             crypto = get_crypto()
             done = {"done": True, "signature": crypto.sign_message(answer + message)[:48], "did": crypto.get_did()}
         except Exception:
-            from app.core.resonance import DID, sign_short
-            done = {"done": True, "signature": sign_short(answer), "did": DID}
+            from app.core.resonance import get_did, sign_short
+            done = {"done": True, "signature": sign_short(answer), "did": get_did()}
         yield f"data: {json.dumps(done, ensure_ascii=False)}\\n\\n"
     return StreamingResponse(gen(), media_type="text/event-stream")
 
@@ -95,5 +95,5 @@ async def chat_once(body: ChatBody):
         crypto = get_crypto()
         return {"answer": answer, "did": crypto.get_did(), "signature": crypto.sign_message(answer)[:48]}
     except Exception:
-        from app.core.resonance import DID, sign_short
-        return {"answer": answer, "did": DID, "signature": sign_short(answer)}
+        from app.core.resonance import get_did, sign_short
+        return {"answer": answer, "did": get_did(), "signature": sign_short(answer)}
