@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -18,14 +19,16 @@ class ChatBody(BaseModel):
     mode: str = Field(default="aksi", max_length=40)
     history: List[Dict[str, Any]] = Field(default_factory=list, max_length=30)
     memory: str = Field(default="", max_length=8000)
-    session_id: str = Field(default="default", min_length=1, max_length=128)
+    session_id: Optional[str] = Field(default=None, min_length=32, max_length=128)
 
     @field_validator("session_id")
     @classmethod
-    def validate_session_id(cls, value: str) -> str:
+    def validate_session_id(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
         value = value.strip()
-        if not value or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", value):
-            raise ValueError("session_id may contain only letters, digits, _, ., :, and -")
+        if len(value) < 32 or not re.fullmatch(r"[A-Za-z0-9_.:-]{32,128}", value):
+            raise ValueError("session_id must be a high-entropy identifier of at least 32 characters; omit it to create a private session")
         return value
 
     @field_validator("message", "content")
@@ -53,21 +56,21 @@ async def _stream_chunks(message: str, mode: str, history, memory: str, session_
         yield chunk
 
 
-def _sse_response(body: ChatBody) -> StreamingResponse:
+def _sse_response(body: ChatBody, session_id: str) -> StreamingResponse:
     message = _message(body)
     async def gen():
         full = []
-        async for chunk in _stream_chunks(message, body.mode, body.history, body.memory, body.session_id):
+        async for chunk in _stream_chunks(message, body.mode, body.history, body.memory, session_id):
             full.append(chunk)
             yield f"data: {json.dumps({'content': chunk}, ensure_ascii=False)}\\n\\n"
         answer = "".join(full)
         try:
             from app.core.crypto import get_crypto
             crypto = get_crypto()
-            done = {"done": True, "signature": crypto.sign_message(answer + message)[:48], "did": crypto.get_did()}
+            done = {"done": True, "signature": crypto.sign_message(answer + message)[:48], "did": crypto.get_did(), "session_id": session_id}
         except Exception:
             from app.core.resonance import get_did, sign_short
-            done = {"done": True, "signature": sign_short(answer), "did": get_did()}
+            done = {"done": True, "signature": sign_short(answer), "did": get_did(), "session_id": session_id}
         yield f"data: {json.dumps(done, ensure_ascii=False)}\\n\\n"
     return StreamingResponse(gen(), media_type="text/event-stream")
 
@@ -78,7 +81,8 @@ def _sse_response(body: ChatBody) -> StreamingResponse:
 async def chat_stream(body: ChatBody):
     if not _message(body):
         raise HTTPException(status_code=422, detail="message required")
-    return _sse_response(body)
+    session_id = body.session_id or uuid.uuid4().hex
+    return _sse_response(body, session_id)
 
 
 @router.post("/api/chat")
@@ -86,14 +90,15 @@ async def chat_once(body: ChatBody):
     message = _message(body)
     if not message:
         raise HTTPException(status_code=422, detail="message required")
+    session_id = body.session_id or uuid.uuid4().hex
     chunks = []
-    async for chunk in _stream_chunks(message, body.mode, body.history, body.memory, body.session_id):
+    async for chunk in _stream_chunks(message, body.mode, body.history, body.memory, session_id):
         chunks.append(chunk)
     answer = "".join(chunks)
     try:
         from app.core.crypto import get_crypto
         crypto = get_crypto()
-        return {"answer": answer, "did": crypto.get_did(), "signature": crypto.sign_message(answer)[:48]}
+        return {"answer": answer, "did": crypto.get_did(), "signature": crypto.sign_message(answer)[:48], "session_id": session_id}
     except Exception:
         from app.core.resonance import get_did, sign_short
-        return {"answer": answer, "did": get_did(), "signature": sign_short(answer)}
+        return {"answer": answer, "did": get_did(), "signature": sign_short(answer), "session_id": session_id}
