@@ -75,7 +75,7 @@ def append(session_id: str, role: str, content: str) -> None:
 
 
 def history(session_id: str, limit: int = 40) -> List[dict]:
-    sid = session_id or "default"
+    sid = _require_session_id(session_id)
     init()
     safe_limit = max(0, min(int(limit), MAX_PER_SESSION))
     if safe_limit == 0:
@@ -101,7 +101,7 @@ def context_text(session_id: str, limit: int = 20) -> str:
 
 
 def clear(session_id: str) -> None:
-    sid = session_id or "default"
+    sid = _require_session_id(session_id)
     init()
     with _lock, _connect() as conn:
         conn.execute("DELETE FROM dialogue_memory WHERE session_id = ?", (sid,))
