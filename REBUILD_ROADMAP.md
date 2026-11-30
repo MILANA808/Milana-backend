@@ -23,7 +23,7 @@
 ```bash
 git pull
 pip install -r requirements.txt
-export AKSI_ADMIN_TOKEN=aksi-admin-dev   # смени в проде
+export AKSI_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"   # store only in deployment secrets
 uvicorn main:app --reload --port 8000
 ```
 
@@ -33,7 +33,7 @@ uvicorn main:app --reload --port 8000
 curl http://localhost:8000/api/identity
 curl -X POST http://localhost:8000/api/chat -H 'Content-Type: application/json' \
   -d '{"message":"кто ты"}'
-curl http://localhost:8000/api/admin/stats -H 'X-Admin-Token: aksi-admin-dev'
+curl http://localhost:8000/api/admin/stats -H "X-Admin-Token: $AKSI_ADMIN_TOKEN"
 ```
 
 MATRIX: `localStorage.setItem('AKSI_API','http://localhost:8000')`
