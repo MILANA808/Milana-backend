@@ -7,6 +7,7 @@ come from environment variables.
 from __future__ import annotations
 
 import os
+import uuid
 from typing import AsyncGenerator, List, Optional
 
 from app.core import knowledge, memory
@@ -88,7 +89,7 @@ async def _ollama(message: str, hist: List[dict], ctx: str) -> str:
 
 async def generate(
     message: str,
-    session_id: str = "default",
+    session_id: Optional[str] = None,
     history: Optional[List[dict]] = None,
     memory_text: str = "",
 ) -> AsyncGenerator[str, None]:
@@ -97,7 +98,7 @@ async def generate(
         yield "Пустое сообщение."
         return
 
-    sid = session_id or "default"
+    sid = session_id or uuid.uuid4().hex
     # Retrieve a project fact as context, but do not let keyword matching suppress generation.
     fact = knowledge.lookup(message) or ""
     existing = memory.context_text(sid, 12)
