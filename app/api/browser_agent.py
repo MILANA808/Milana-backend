@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio, ipaddress, secrets, socket
 from typing import Any, Dict
 from urllib.parse import urlparse
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 try:
     from playwright.async_api import Page, async_playwright
@@ -15,6 +15,7 @@ except ImportError:
     Page=Any; async_playwright=None
 from app.task_store import get as load_task
 from app.approval import consume_approval
+from app.api.route_auth import require_user, require_task_owner
 router=APIRouter(prefix="/api/agent/browser",tags=["AKSI Browser"])
 _SESSIONS:Dict[str,Dict[str,Any]]={}; _LOCK=asyncio.Lock()
 class BrowserCreate(BaseModel):
@@ -33,14 +34,23 @@ def _safe_public_url(url:str)->str:
             if not ipaddress.ip_address(item[4][0]).is_global: raise HTTPException(403,"Private, loopback and link-local addresses are blocked")
     except socket.gaierror as exc: raise HTTPException(400,f"Unable to resolve host: {exc}") from exc
     return url
-async def _session(session_id:str):
+async def _session(session_id:str, user_id:str):
     session=_SESSIONS.get(session_id)
-    if not session: raise HTTPException(404,"Browser session not found")
+    if not session or session.get("owner_id") != user_id:
+        raise HTTPException(404,"Browser session not found")
+    task=load_task(session["task_id"])
+    if not task:
+        raise HTTPException(404,"Task not found")
+    require_task_owner(task,user_id)
     return session
 @router.post("/sessions")
-async def create_browser_session(body:BrowserCreate):
+async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require_user)):
     if not body.browser_actions: raise HTTPException(403,"browser_actions permission is required")
-    if not load_task(body.task_id): raise HTTPException(404,"Task not found")
+    task=load_task(body.task_id)
+    if not task: raise HTTPException(404,"Task not found")
+    require_task_owner(task,user_id)
+    if not (task.get("permissions") or {}).get("browser_actions"):
+        raise HTTPException(403,"Task does not grant browser_actions permission")
     if async_playwright is None: raise HTTPException(503,"Playwright is not installed")
     async with _LOCK:
         pw=await async_playwright().start(); browser=await pw.chromium.launch(headless=body.headless); context=await browser.new_context(); page=await context.new_page()
@@ -54,26 +64,26 @@ async def create_browser_session(body:BrowserCreate):
                     return
             await route.continue_()
         await page.route("**/*", guard_navigation)
-        sid="aksi-browser-"+secrets.token_hex(8)
-        _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id}
+        sid=secrets.token_urlsafe(32)
+        _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
 @router.post("/sessions/{session_id}/navigate")
-async def navigate(session_id:str,body:NavigateRequest):
-    session=await _session(session_id); page:Page=session["page"]; await page.goto(_safe_public_url(body.url),wait_until="domcontentloaded",timeout=30000); return {"ok":True,"url":page.url,"title":await page.title()}
+async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
+    session=await _session(session_id,user_id); page:Page=session["page"]; await page.goto(_safe_public_url(body.url),wait_until="domcontentloaded",timeout=30000); return {"ok":True,"url":page.url,"title":await page.title()}
 @router.post("/sessions/{session_id}/click")
-async def click(session_id:str,body:ClickRequest):
-    session=await _session(session_id); await consume_approval(session["task_id"],body.approval_token,"browser.click"); page:Page=session["page"]; await page.locator(body.selector).first.click(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title()}
+async def click(session_id:str,body:ClickRequest,user_id:str=Depends(require_user)):
+    session=await _session(session_id,user_id); await consume_approval(session["task_id"],body.approval_token,"browser.click"); page:Page=session["page"]; await page.locator(body.selector).first.click(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title()}
 @router.post("/sessions/{session_id}/type")
-async def type_text(session_id:str,body:TypeRequest):
-    session=await _session(session_id); await consume_approval(session["task_id"],body.approval_token,"browser.type"); page:Page=session["page"]; await page.locator(body.selector).first.fill(body.text,timeout=15000)
+async def type_text(session_id:str,body:TypeRequest,user_id:str=Depends(require_user)):
+    session=await _session(session_id,user_id); await consume_approval(session["task_id"],body.approval_token,"browser.type"); page:Page=session["page"]; await page.locator(body.selector).first.fill(body.text,timeout=15000)
     if body.submit: await page.locator(body.selector).first.press("Enter")
     return {"ok":True,"url":page.url,"title":await page.title()}
 @router.get("/sessions/{session_id}/read")
-async def read_page(session_id:str):
-    session=await _session(session_id); page:Page=session["page"]; text=await page.locator("body").inner_text(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title(),"text":text[:30000]}
+async def read_page(session_id:str,user_id:str=Depends(require_user)):
+    session=await _session(session_id,user_id); page:Page=session["page"]; text=await page.locator("body").inner_text(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title(),"text":text[:30000]}
 @router.get("/sessions/{session_id}/screenshot")
-async def screenshot(session_id:str):
-    session=await _session(session_id); page:Page=session["page"]; data=await page.screenshot(type="png"); import base64; return {"ok":True,"url":page.url,"png_base64":base64.b64encode(data).decode("ascii")}
+async def screenshot(session_id:str,user_id:str=Depends(require_user)):
+    session=await _session(session_id,user_id); page:Page=session["page"]; data=await page.screenshot(type="png"); import base64; return {"ok":True,"url":page.url,"png_base64":base64.b64encode(data).decode("ascii")}
 @router.delete("/sessions/{session_id}")
-async def close_browser_session(session_id:str):
-    session=await _session(session_id); await session["context"].close(); await session["browser"].close(); await session["pw"].stop(); _SESSIONS.pop(session_id,None); return {"ok":True,"status":"CLOSED"}
+async def close_browser_session(session_id:str,user_id:str=Depends(require_user)):
+    session=await _session(session_id,user_id); await session["context"].close(); await session["browser"].close(); await session["pw"].stop(); _SESSIONS.pop(session_id,None); return {"ok":True,"status":"CLOSED"}
