@@ -65,6 +65,10 @@ Private signing material is never stored in public source files. Configure secre
 - `GET /health`
 - `GET /api/identity`
 - `POST /api/chat` · `POST /api/aksi/chat`
+
+### Chat session privacy
+
+The optional `session_id` partitions durable conversation memory and is a bearer secret for that conversation. Omit it on the first request to receive a fresh random ID in the JSON response or final SSE event. If supplying one, use at least 32 cryptographically random characters. Keep it in page memory; do not persist it in localStorage/sessionStorage or use the shared value `default`.
 - `POST /api/agent/tasks`
 - `GET /api/agent/tasks/{task_id}`
 - `POST /api/agent/browser/sessions`
