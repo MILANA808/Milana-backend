@@ -66,6 +66,12 @@ jobs:
               "/ready": lambda d: d.get("ready") is True,
               "/aksi/cluster/status": lambda d: d.get("kind") == "classical-cpu-simulation",
               "/api/core/runtime": lambda d: d.get("ok") is True,
+              "/api/identity": lambda d: (
+                  d.get("status") == "live"
+                  and str(d.get("did", "")).startswith("did:aksi:ed25519:")
+                  and d.get("did") != "did:aksi:ed25519:sovereign-2026"
+                  and bool(d.get("publicKeyB64"))
+              ),
           }
           failures = {}
           for path, validate in checks.items():
