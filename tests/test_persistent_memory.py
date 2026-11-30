@@ -43,3 +43,17 @@ def test_memory_bounds_history_per_session(tmp_path, monkeypatch):
     assert len(rows) == memory.MAX_PER_SESSION
     assert rows[0]["content"] == "3"
     assert rows[-1]["content"] == str(memory.MAX_PER_SESSION + 2)
+
+def test_memory_rejects_shared_default_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("AKSI_MEMORY_DB", str(tmp_path / "memory.sqlite3"))
+    import app.core.memory as memory
+    memory = importlib.reload(memory)
+    import pytest
+    with pytest.raises(ValueError, match="shared default sessions are disabled"):
+        memory.append("default", "user", "must not be shared")
+    with pytest.raises(ValueError, match="shared default sessions are disabled"):
+        memory.history("")
+    with pytest.raises(ValueError, match="shared default sessions are disabled"):
+        memory.clear("default")
+    with pytest.raises(ValueError, match="shared default sessions are disabled"):
+        memory.context_text("default")
