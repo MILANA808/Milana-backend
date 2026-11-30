@@ -18,8 +18,13 @@ class ChatInputContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
     def test_chat_rejects_invalid_session_id(self):
-        response = self.client.post("/api/chat", json={"message": "hello", "session_id": "../other-user"})
-        self.assertEqual(response.status_code, 422)
+        for value in ("../other-user", "default", "short-id"):
+            response = self.client.post("/api/chat", json={"message": "hello", "session_id": value})
+            self.assertEqual(response.status_code, 422)
+
+    def test_chat_body_allows_server_generated_private_session(self):
+        from app.api.chat import ChatBody
+        self.assertIsNone(ChatBody(message="hello").session_id)
 
     def test_stream_route_validates_same_contract(self):
         response = self.client.post("/api/chat/stream", json={"message": "hello", "session_id": "bad session"})
