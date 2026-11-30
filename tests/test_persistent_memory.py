@@ -53,3 +53,7 @@ def test_memory_rejects_shared_default_session(tmp_path, monkeypatch):
         memory.append("default", "user", "must not be shared")
     with pytest.raises(ValueError, match="shared default sessions are disabled"):
         memory.history("")
+    with pytest.raises(ValueError, match="shared default sessions are disabled"):
+        memory.clear("default")
+    with pytest.raises(ValueError, match="shared default sessions are disabled"):
+        memory.context_text("default")
