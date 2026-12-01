@@ -116,7 +116,7 @@ async def _wikipedia_search(q: str, limit: int) -> list[dict[str, Any]]:
         urls = (data[3] if len(data) > 3 else []) or []
         async def summary(index: int, title: str) -> dict[str, Any] | None:
             page = await client.get(
-                f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{httpx.URL('').copy_with(path=title).raw_path.decode()}"
+                f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(title.replace(' ', '_'), safe='')}"
             )
             if page.status_code >= 400:
                 return None
