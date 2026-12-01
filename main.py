@@ -27,7 +27,7 @@ def optional_router(module, attr="router"):
 
 ROUTERS=[]
 ROUTER_ERRORS={}
-for mod in ["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_gateway","app.api.web_gateway","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.opportunity","app.api.discovery","aksi_kernel"]:
+for mod in ["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_gateway","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.opportunity","app.api.discovery","aksi_kernel"]:
     r,ok=optional_router(mod)
     if ok and r is not None: app.include_router(r); ROUTERS.append(mod)
     else:
@@ -247,6 +247,7 @@ async def readiness():
     capabilities = {
         "core": "app.api.core" in ROUTERS,
         "web_agent": "app.api.web_agent" in ROUTERS,
+        "internet_gateway": "app.api.web_gateway" in ROUTERS,
         "browser_agent": "app.api.browser_agent" in ROUTERS,
         "discovery_runtime": "app.api.discovery" in ROUTERS,
         "opportunity_engine": "app.api.opportunity" in ROUTERS,
