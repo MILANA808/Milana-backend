@@ -100,7 +100,7 @@ class SourcesRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=10)
 
 async def _wikipedia_search(q: str, limit: int) -> list[dict[str, Any]]:
-    clean = re.sub(r"^(что такое|who is|what is|расскажи про)\\s+", "", q, flags=re.I).strip()
+    clean = re.sub(r"^(что такое|who is|what is|расскажи про)\s+", "", q, flags=re.I).strip()
     if not clean:
         return []
     lang = "ru" if re.search(r"[а-яё]", clean, re.I) else "en"
