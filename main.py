@@ -27,7 +27,7 @@ def optional_router(module, attr="router"):
 
 ROUTERS=[]
 ROUTER_ERRORS={}
-for mod in ["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.opportunity","app.api.discovery","aksi_kernel"]:
+for mod in ["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_gateway","app.api.web_gateway","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.opportunity","app.api.discovery","aksi_kernel"]:
     r,ok=optional_router(mod)
     if ok and r is not None: app.include_router(r); ROUTERS.append(mod)
     else:
@@ -215,7 +215,7 @@ async def arxiv_search(q):
 
 @app.get("/")
 async def root():
-    return {"service":"Milana-backend (AKSI)","version":VERSION,"status":"running","architecture":"AKSI Core","modules":{"core":"app.api.core" in ROUTERS,"web_agent":"app.api.web_agent" in ROUTERS,"browser_agent":"app.api.browser_agent" in ROUTERS,"opportunity_engine":"app.api.opportunity" in ROUTERS,"discovery_runtime":"app.api.discovery" in ROUTERS,"durable_tasks":TASK_STORE_AVAILABLE,"seal_middleware":SEAL_MIDDLEWARE},"try":["GET /health","GET /api/core/runtime","POST /api/agent/tasks","POST /api/discovery/plan","POST /api/discovery/observe","POST /api/opportunity/discover","GET /api/core/tasks/{id}/events","POST /api/core/tasks/{id}/approval"]}
+    return {"service":"Milana-backend (AKSI)","version":VERSION,"status":"running","architecture":"AKSI Core","modules":{"core":"app.api.core" in ROUTERS,"web_agent":"app.api.web_agent" in ROUTERS,"internet_gateway":"app.api.web_gateway" in ROUTERS,"browser_agent":"app.api.browser_agent" in ROUTERS,"opportunity_engine":"app.api.opportunity" in ROUTERS,"discovery_runtime":"app.api.discovery" in ROUTERS,"durable_tasks":TASK_STORE_AVAILABLE,"seal_middleware":SEAL_MIDDLEWARE},"try":["GET /health","GET /api/core/runtime","POST /api/agent/tasks","POST /api/discovery/plan","POST /api/discovery/observe","POST /api/opportunity/discover","GET /api/core/tasks/{id}/events","POST /api/core/tasks/{id}/approval"]}
 
 @app.get("/health")
 async def health():
@@ -401,7 +401,7 @@ if __name__=="__main__":
 # Final route mount: perform after all canonical application routes are declared.
 # This is intentionally explicit so the execution-plane routers cannot be omitted
 # by import-order/optional-router handling.
-for _final_mod in ["app.api.web_agent","app.api.browser_agent","app.api.core","app.api.discovery","app.api.opportunity","app.api.virtual_cluster","aksi_kernel"]:
+for _final_mod in ["app.api.web_gateway","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.discovery","app.api.opportunity","app.api.virtual_cluster","aksi_kernel"]:
     try:
         _final_router = getattr(__import__(_final_mod, fromlist=["router"]), "router")
         _existing = {getattr(_r, "path", None) for _r in app.routes}
