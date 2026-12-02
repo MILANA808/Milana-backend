@@ -28,3 +28,20 @@ jobs:
         env:
           AKSI_TASK_DB: /tmp/aksi-ci.sqlite3
         run: PYTHONPATH=. pytest -q tests
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend test dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
