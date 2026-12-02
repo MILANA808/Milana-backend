@@ -43,8 +43,9 @@ export function createMemoryVault({
     const write = (entries) => {
         try {
             storageAPI.setItem(STORAGE_KEY, JSON.stringify(entries.slice(-maxEntries)));
+            return true;
         } catch (error) {
-            // storage может быть недоступен, просто игнорируем
+            return false;
         }
     };
 
@@ -83,7 +84,9 @@ export function createMemoryVault({
                 timestamp: entry.timestamp
             };
         });
-        write(clean);
+        if (!write(clean)) {
+            throw new Error('Unable to write restored memory to browser storage');
+        }
     };
 
     const requireCrypto = () => {
