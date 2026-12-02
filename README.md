@@ -69,6 +69,13 @@ Private signing material is never stored in public source files. Configure secre
 ### Chat session privacy
 
 The optional `session_id` partitions durable conversation memory and is a bearer secret for that conversation. Omit it on the first request to receive a fresh random ID in the JSON response or final SSE event. If supplying one, use at least 32 cryptographically random characters. Keep it in page memory; do not persist it in localStorage/sessionStorage or use the shared value `default`.
+
+Conversation backup endpoints use the same session ID as a bearer secret:
+- `POST /api/chat/history/backup/export` with JSON `{"session_id":"<secret>" }` exports that session's last 200 messages.
+- `POST /api/chat/history/backup/restore` accepts `format: "AKSI_DIALOGUE_BACKUP"`, `version: 1`, the same `session_id`, and the `messages` array.
+- Anyone possessing the session ID can read or replace that conversation. Treat it like a password and send requests only over HTTPS.
+- The API currently returns JSON; client-side encrypted file packaging and a browser restore UI are separate follow-up work.
+- Restoring replaces the selected session history only after the entire message list validates.
 - `POST /api/agent/tasks`
 - `GET /api/agent/tasks/{task_id}`
 - `POST /api/agent/browser/sessions`
