@@ -31,6 +31,8 @@ class ChatSessionIsolationTests(unittest.TestCase):
             response = self.client.post("/api/chat/stream", json={"message": "hello"})
         self.assertEqual(response.status_code, 200)
         self.assertIn('"session_id":', response.text)
+        self.assertIn("\n\n", response.text)
+        self.assertNotIn("\\n\\n", response.text)
         self.assertNotIn('"session_id": "default"', response.text)
 
 
