@@ -43,9 +43,17 @@ def _validate_url(url:str)->str:
     if not _public_host(p.hostname):raise HTTPException(403,"Target host is not a public Internet address")
     return url
 async def _rate_limit(client_id:str)->None:
+    """Apply a process-wide public-endpoint limit.
+
+    Forwarded-for and caller-supplied authorization headers are not identities:
+    clients can forge them and otherwise bypass per-key limits. Until the app has
+    a trusted-proxy/IP policy, all anonymous gateway traffic shares one bounded
+    bucket. This favors a safe cap over a spoofable per-client limit.
+    """
     now=time.monotonic()
     async with _RATE_LOCK:
-        bucket=_RATE_BUCKETS[client_id]
+        # Keep one bounded bucket; never allocate memory based on untrusted headers.
+        bucket=_RATE_BUCKETS["public"]
         while bucket and now-bucket[0]>RATE_WINDOW:bucket.popleft()
         if len(bucket)>=RATE_LIMIT:raise HTTPException(429,"Internet gateway rate limit exceeded")
         bucket.append(now)
