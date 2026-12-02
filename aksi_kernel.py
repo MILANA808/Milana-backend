@@ -104,7 +104,7 @@ class QuantumBoltzmannMachine:
         beta: float = 1.0,
         empathy_weight: float = 0.25,
         coherence_weight: float = 0.50,
-        seed: int = 14021995,
+        seed: int = 314159265,
     ) -> None:
         if visible_units < 4 or visible_units > 64:
             raise ValueError("visible_units must be between 4 and 64")
