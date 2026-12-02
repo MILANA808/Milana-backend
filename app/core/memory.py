@@ -120,3 +120,46 @@ def stats() -> dict:
 
 
 init()
+
+
+def export_session(session_id: str) -> List[dict]:
+    """Export the bounded history for a session whose ID is held as a bearer secret."""
+    return history(session_id, MAX_PER_SESSION)
+
+
+def restore_session(session_id: str, entries: List[dict]) -> int:
+    """Atomically replace one session history after validating the complete backup."""
+    sid = _require_session_id(session_id)
+    if not isinstance(entries, list) or len(entries) > MAX_PER_SESSION:
+        raise ValueError(f"backup must contain at most {MAX_PER_SESSION} messages")
+    validated = []
+    total_bytes = 0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("each backup message must be an object")
+        role = entry.get("role")
+        content = entry.get("content")
+        timestamp = entry.get("ts")
+        if role not in {"user", "assistant"}:
+            raise ValueError("backup contains an unsupported message role")
+        if not isinstance(content, str) or not content or len(content) > 100_000:
+            raise ValueError("backup contains invalid message content")
+        if not isinstance(timestamp, str) or len(timestamp) > 64:
+            raise ValueError("backup contains an invalid timestamp")
+        try:
+            datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("backup contains an invalid timestamp") from exc
+        total_bytes += len(content.encode("utf-8"))
+        if total_bytes > 8_000_000:
+            raise ValueError("backup exceeds the 8 MB limit")
+        validated.append((sid, role, content, timestamp))
+
+    init()
+    with _lock, _connect() as conn:
+        conn.execute("DELETE FROM dialogue_memory WHERE session_id = ?", (sid,))
+        conn.executemany(
+            "INSERT INTO dialogue_memory(session_id, role, content, ts) VALUES (?, ?, ?, ?)",
+            validated,
+        )
+    return len(validated)

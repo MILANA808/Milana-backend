@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -11,6 +12,33 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 router = APIRouter(tags=["chat"])
+
+
+class HistoryBackupExportRequest(BaseModel):
+    session_id: str = Field(min_length=32, max_length=128)
+
+    @field_validator("session_id")
+    @classmethod
+    def validate_session_id(cls, value: str) -> str:
+        value = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{32,128}", value):
+            raise ValueError("session_id must be a high-entropy identifier")
+        return value
+
+
+class HistoryBackupRestoreRequest(BaseModel):
+    format: str = Field(max_length=40)
+    version: int
+    session_id: str = Field(min_length=32, max_length=128)
+    messages: List[Dict[str, Any]] = Field(max_length=200)
+
+    @field_validator("session_id")
+    @classmethod
+    def validate_session_id(cls, value: str) -> str:
+        value = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{32,128}", value):
+            raise ValueError("session_id must be a high-entropy identifier")
+        return value
 
 
 class ChatBody(BaseModel):
@@ -73,6 +101,38 @@ def _sse_response(body: ChatBody, session_id: str) -> StreamingResponse:
             done = {"done": True, "signature": sign_short(answer), "did": get_did(), "session_id": session_id}
         yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+@router.post("/api/chat/history/backup/export")
+async def export_history_backup(body: HistoryBackupExportRequest):
+    """Export a conversation addressed by its high-entropy bearer session ID."""
+    from app.core import memory
+    messages = memory.export_session(body.session_id)
+    payload = {
+        "format": "AKSI_DIALOGUE_BACKUP",
+        "version": 1,
+        "session_id": body.session_id,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "messages": messages,
+    }
+    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 8_000_000:
+        raise HTTPException(status_code=413, detail="Dialogue backup exceeds the 8 MB export limit")
+    return payload
+
+
+@router.post("/api/chat/history/backup/restore")
+async def restore_history_backup(body: HistoryBackupRestoreRequest):
+    """Restore a conversation only for the caller holding its session bearer secret."""
+    from app.core import memory
+    if body.format != "AKSI_DIALOGUE_BACKUP" or body.version != 1:
+        raise HTTPException(status_code=400, detail="Unsupported AKSI dialogue backup format")
+    if len(json.dumps(body.model_dump(), ensure_ascii=False).encode("utf-8")) > 8_000_000:
+        raise HTTPException(status_code=413, detail="Dialogue backup exceeds the 8 MB import limit")
+    try:
+        restored = memory.restore_session(body.session_id, body.messages)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "session_id": body.session_id, "restored_messages": restored}
 
 
 @router.post("/api/chat/stream")
