@@ -48,3 +48,50 @@ class BrowserAgentAuthTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_browser_request_guard_blocks_private_subresources(monkeypatch):
+    async def blocked(url):
+        raise HTTPException(403, "private destination")
+
+    class Route:
+        def __init__(self):
+            self.aborted = False
+            self.continued = False
+
+        async def abort(self):
+            self.aborted = True
+
+        async def continue_(self):
+            self.continued = True
+
+    class Request:
+        url = "http://169.254.169.254/latest/meta-data/"
+
+    monkeypatch.setattr(browser_agent, "_safe_public_url", lambda _url: (_ for _ in ()).throw(HTTPException(403, "blocked")))
+    route = Route()
+    asyncio.run(browser_agent._guard_browser_request(route, Request()))
+    assert route.aborted is True
+    assert route.continued is False
+
+
+def test_browser_request_guard_allows_public_requests(monkeypatch):
+    class Route:
+        def __init__(self):
+            self.aborted = False
+            self.continued = False
+
+        async def abort(self):
+            self.aborted = True
+
+        async def continue_(self):
+            self.continued = True
+
+    class Request:
+        url = "https://example.com/image.png"
+
+    monkeypatch.setattr(browser_agent, "_safe_public_url", lambda url: url)
+    route = Route()
+    asyncio.run(browser_agent._guard_browser_request(route, Request()))
+    assert route.aborted is False
+    assert route.continued is True
