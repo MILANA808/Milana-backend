@@ -30,7 +30,7 @@ router = APIRouter(prefix="/aksi/v2", tags=["AKSI Agent"])
 auth = JWTAuth()
 
 # Active agent sessions
-_agent_sessions: Dict[str, AKSIAgent] = {}
+_agent_sessions: Dict[str, tuple[str, AKSIAgent]] = {}
 
 
 # Request/Response models
@@ -96,13 +96,29 @@ class RegisterRequest(BaseModel):
 
 
 # Helper functions
-def get_or_create_agent(session_id: Optional[str] = None) -> AKSIAgent:
-    """Get existing agent or create new one."""
+def _get_owned_agent(session_id: str, user_id: Optional[str]) -> AKSIAgent:
+    """Return an agent session only to its authenticated owner."""
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID required")
+    entry = _agent_sessions.get(session_id)
+    if entry is None or entry[0] != user_id:
+        # Hide whether a session exists when it belongs to another user.
+        raise HTTPException(status_code=404, detail="Session not found")
+    return entry[1]
+
+
+def get_or_create_agent(
+    session_id: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> AKSIAgent:
+    """Get or create an agent session scoped to the authenticated user."""
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID required")
     if session_id and session_id in _agent_sessions:
-        return _agent_sessions[session_id]
+        return _get_owned_agent(session_id, user_id)
 
     agent = create_agent(session_id=session_id)
-    _agent_sessions[agent.session_id] = agent
+    _agent_sessions[agent.session_id] = (user_id, agent)
     return agent
 
 
@@ -154,7 +170,9 @@ async def get_me(user: TokenData = Depends(require_auth)):
 async def create_session(user: TokenData = Depends(get_current_user)):
     """Create a new agent session."""
     agent = create_agent()
-    _agent_sessions[agent.session_id] = agent
+    if not user.user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID required")
+    _agent_sessions[agent.session_id] = (user.user_id, agent)
 
     return {
         "session_id": agent.session_id,
@@ -169,10 +187,7 @@ async def get_session(
     user: TokenData = Depends(get_current_user)
 ):
     """Get agent session state."""
-    if session_id not in _agent_sessions:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    agent = _agent_sessions[session_id]
+    agent = _get_owned_agent(session_id, user.user_id)
     return agent.get_state()
 
 
@@ -182,10 +197,8 @@ async def close_session(
     user: TokenData = Depends(get_current_user)
 ):
     """Close an agent session."""
-    if session_id not in _agent_sessions:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    agent = _agent_sessions.pop(session_id)
+    agent = _get_owned_agent(session_id, user.user_id)
+    _agent_sessions.pop(session_id)
     await agent.close()
 
     return {"status": "closed", "session_id": session_id}
@@ -202,7 +215,7 @@ async def send_message(
 
     The agent will analyze the message and execute appropriate tools.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     response = await agent.process_message(
         message=request.message,
@@ -224,7 +237,7 @@ async def web_search(
 
     Uses Tavily or Serper API for real-time search.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "web_search",
@@ -254,7 +267,7 @@ async def analyze_image(
 
     Accepts base64 encoded image or URL.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "vision",
@@ -290,7 +303,7 @@ async def analyze_uploaded_image(
     contents = await file.read()
     image_base64 = base64.b64encode(contents).decode("utf-8")
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "vision",
@@ -320,7 +333,7 @@ async def run_quantum_circuit(
 
     Supports up to 1000 qubits using MPS tensor networks.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     # Convert gates to dict format
     gates = [
@@ -364,7 +377,7 @@ async def create_bell_state(
     builder = QuantumCircuitBuilder(2)
     builder.h(0).cx(0, 1)
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "quantum",
@@ -403,7 +416,7 @@ async def create_ghz_state(
     builder = QuantumCircuitBuilder(num_qubits)
     builder.ghz()
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "quantum",
@@ -432,7 +445,7 @@ async def store_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Store content in vector memory."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
@@ -462,7 +475,7 @@ async def search_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Search vector memory."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
@@ -490,7 +503,7 @@ async def get_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Get specific memory by ID."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
@@ -516,7 +529,7 @@ async def delete_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Delete a memory."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
