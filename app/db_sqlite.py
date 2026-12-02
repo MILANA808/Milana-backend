@@ -6,11 +6,17 @@ import hmac
 import os
 import secrets
 import sqlite3
+import time
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-DB_PATH = os.getenv("AKSI_SQLITE", "aksi_phase1.db")
+DB_PATH = os.getenv("AKSI_SQLITE", "data/aksi_phase1.db")
+SESSION_TTL_SECONDS = max(300, int(os.getenv("AKSI_SESSION_TTL_SECONDS", "2592000")))
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 SEED = os.getenv("RESONANCE_SEED", "Alfiya_AKSI_DIMAX_v3_2026")
 
 
@@ -59,8 +65,11 @@ def _verify_pw(password: str, salt: str, stored_hash: str) -> tuple[bool, bool]:
 
 @contextmanager
 def connect():
-    conn = sqlite3.connect(DB_PATH)
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_mode=WAL")
     try:
         yield conn
         conn.commit()
@@ -87,6 +96,18 @@ def init_db() -> None:
             )
             """
         )
+        c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+              token_hash TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              created_at INTEGER NOT NULL,
+              expires_at INTEGER NOT NULL
+            )
+            """
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at)")
+        c.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(time.time()),))
         c.execute(
             """
             CREATE TABLE IF NOT EXISTS agents (
@@ -180,3 +201,32 @@ def list_agents() -> list:
     with connect() as c:
         rows = c.execute("SELECT * FROM agents WHERE is_revoked=0 ORDER BY registered_at DESC").fetchall()
     return [dict(r) for r in rows]
+
+def create_session(token: str, user_id: str) -> None:
+    """Persist only a SHA-256 token digest; raw bearer tokens are never stored."""
+    now = int(time.time())
+    with connect() as c:
+        c.execute(
+            "INSERT INTO auth_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)",
+            (_token_hash(token), user_id, now, now + SESSION_TTL_SECONDS),
+        )
+
+
+def get_session_user_id(token: str) -> Optional[str]:
+    if not token:
+        return None
+    now = int(time.time())
+    with connect() as c:
+        row = c.execute(
+            "SELECT user_id FROM auth_sessions WHERE token_hash=? AND expires_at>?",
+            (_token_hash(token), now),
+        ).fetchone()
+        c.execute("DELETE FROM auth_sessions WHERE expires_at<=?", (now,))
+    return str(row["user_id"]) if row else None
+
+
+def revoke_session(token: str) -> None:
+    if not token:
+        return
+    with connect() as c:
+        c.execute("DELETE FROM auth_sessions WHERE token_hash=?", (_token_hash(token),))
