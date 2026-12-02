@@ -62,7 +62,7 @@ def _sse_response(body: ChatBody, session_id: str) -> StreamingResponse:
         full = []
         async for chunk in _stream_chunks(message, body.mode, body.history, body.memory, session_id):
             full.append(chunk)
-            yield f"data: {json.dumps({'content': chunk}, ensure_ascii=False)}\\n\\n"
+            yield f"data: {json.dumps({'content': chunk}, ensure_ascii=False)}\n\n"
         answer = "".join(full)
         try:
             from app.core.crypto import get_crypto
@@ -71,7 +71,7 @@ def _sse_response(body: ChatBody, session_id: str) -> StreamingResponse:
         except Exception:
             from app.core.resonance import get_did, sign_short
             done = {"done": True, "signature": sign_short(answer), "did": get_did(), "session_id": session_id}
-        yield f"data: {json.dumps(done, ensure_ascii=False)}\\n\\n"
+        yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 

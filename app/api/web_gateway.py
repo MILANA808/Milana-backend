@@ -17,7 +17,7 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import parse_qs, unquote, urljoin, urlparse
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
@@ -43,9 +43,17 @@ def _validate_url(url:str)->str:
     if not _public_host(p.hostname):raise HTTPException(403,"Target host is not a public Internet address")
     return url
 async def _rate_limit(client_id:str)->None:
+    """Apply a process-wide public-endpoint limit.
+
+    Forwarded-for and caller-supplied authorization headers are not identities:
+    clients can forge them and otherwise bypass per-key limits. Until the app has
+    a trusted-proxy/IP policy, all anonymous gateway traffic shares one bounded
+    bucket. This favors a safe cap over a spoofable per-client limit.
+    """
     now=time.monotonic()
     async with _RATE_LOCK:
-        bucket=_RATE_BUCKETS[client_id]
+        # Keep one bounded bucket; never allocate memory based on untrusted headers.
+        bucket=_RATE_BUCKETS["public"]
         while bucket and now-bucket[0]>RATE_WINDOW:bucket.popleft()
         if len(bucket)>=RATE_LIMIT:raise HTTPException(429,"Internet gateway rate limit exceeded")
         bucket.append(now)
@@ -94,6 +102,111 @@ class SearchRequest(BaseModel):
 class FetchRequest(BaseModel):url:HttpUrl
 class ResearchRequest(BaseModel):
     q:str=Field(min_length=2,max_length=500); limit:int=Field(default=6,ge=1,le=10)
+
+class SourcesRequest(BaseModel):
+    q: str = Field(min_length=2, max_length=500)
+    limit: int = Field(default=5, ge=1, le=10)
+
+async def _wikipedia_search(q: str, limit: int) -> list[dict[str, Any]]:
+    clean = re.sub(r"^(что такое|who is|what is|расскажи про)\s+", "", q, flags=re.I).strip()
+    if not clean:
+        return []
+    lang = "ru" if re.search(r"[а-яё]", clean, re.I) else "en"
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
+        response = await client.get(
+            f"https://{lang}.wikipedia.org/w/api.php",
+            params={"action": "opensearch", "search": clean, "limit": limit,
+                    "namespace": 0, "format": "json", "origin": "*"},
+        )
+        response.raise_for_status()
+        data = response.json()
+        titles = (data[1] if len(data) > 1 else []) or []
+        urls = (data[3] if len(data) > 3 else []) or []
+        async def summary(index: int, title: str) -> dict[str, Any] | None:
+            page = await client.get(
+                f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(title.replace(' ', '_'), safe='')}"
+            )
+            if page.status_code >= 400:
+                return None
+            item = page.json()
+            extract = item.get("extract") or item.get("description") or ""
+            if not extract:
+                return None
+            content_url = ((item.get("content_urls") or {}).get("desktop") or {}).get("page")
+            return {"provider": "Wikipedia", "title": item.get("title") or title,
+                    "url": content_url or (urls[index] if index < len(urls) else ""),
+                    "text": extract[:3000], "trust": "secondary-encyclopedia"}
+        rows = await asyncio.gather(*(summary(i, title) for i, title in enumerate(titles[:limit])))
+        return [row for row in rows if row]
+
+async def _grokipedia_search(q: str, limit: int) -> list[dict[str, Any]]:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True,
+                                 headers={"User-Agent": USER_AGENT}) as client:
+        response = await client.get(
+            "https://grokipedia.com/api/full-text-search",
+            params={"query": q, "limit": limit, "offset": 0},
+        )
+        response.raise_for_status()
+        data = response.json()
+    rows = data.get("results", []) if isinstance(data, dict) else []
+    output = []
+    for item in rows[:limit]:
+        if not isinstance(item, dict):
+            continue
+        slug = str(item.get("slug") or "").strip()
+        title = str(item.get("title") or slug).strip()
+        if not title or not slug:
+            continue
+        output.append({
+            "provider": "Grokipedia", "title": title,
+            "url": "https://grokipedia.com/page/" + quote(slug, safe=""),
+            "text": str(item.get("snippet") or "")[:3000],
+            "trust": "unverified-encyclopedia",
+        })
+    return output
+
+@router.post("/sources")
+async def multi_source_search(body: SourcesRequest,
+                              authorization: str | None = Header(None),
+                              x_forwarded_for: str | None = Header(None)):
+    """Search the open web, Wikipedia and Grokipedia; return provenance, not a generated answer."""
+    await _rate_limit((x_forwarded_for or authorization or "anonymous").split(",")[0].strip()[:128])
+    jobs = await asyncio.gather(
+        _ddg_search(body.q, body.limit),
+        _wikipedia_search(body.q, body.limit),
+        _grokipedia_search(body.q, body.limit),
+        return_exceptions=True,
+    )
+    providers = {}
+    raw: list[dict[str, Any]] = []
+    names = ("DuckDuckGo", "Wikipedia", "Grokipedia")
+    for name, result in zip(names, jobs):
+        if isinstance(result, Exception):
+            providers[name] = {"ok": False, "error": type(result).__name__}
+            continue
+        providers[name] = {"ok": True, "count": len(result)}
+        if name == "DuckDuckGo":
+            for item in result:
+                raw.append({"provider": name, "title": item.get("title", ""),
+                            "url": item.get("url", ""), "text": item.get("snippet", ""),
+                            "trust": "web-result"})
+        else:
+            raw.extend(result)
+    seen: set[str] = set()
+    sources = []
+    for item in raw:
+        url = str(item.get("url") or "")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        sources.append(item)
+    return {
+        "ok": bool(sources), "query": body.q, "providers": providers,
+        "sources": sources[:body.limit * 3],
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "claim_boundary": "Search results and encyclopedia excerpts are leads, not proof of factual truth. Verify primary sources.",
+    }
+
 @router.post("/search")
 async def internet_search(body:SearchRequest,authorization:str|None=Header(None),x_forwarded_for:str|None=Header(None)):
     await _rate_limit((x_forwarded_for or authorization or "anonymous").split(",")[0].strip()[:128]); results=await _ddg_search(body.q,body.limit); evidence=[]
