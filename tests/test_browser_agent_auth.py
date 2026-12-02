@@ -51,9 +51,6 @@ if __name__ == "__main__":
 
 
 def test_browser_request_guard_blocks_private_subresources(monkeypatch):
-    async def blocked(url):
-        raise HTTPException(403, "private destination")
-
     class Route:
         def __init__(self):
             self.aborted = False
@@ -68,7 +65,10 @@ def test_browser_request_guard_blocks_private_subresources(monkeypatch):
     class Request:
         url = "http://169.254.169.254/latest/meta-data/"
 
-    monkeypatch.setattr(browser_agent, "_safe_public_url", lambda _url: (_ for _ in ()).throw(HTTPException(403, "blocked")))
+    def reject_private(_url):
+        raise HTTPException(403, "blocked")
+
+    monkeypatch.setattr(browser_agent, "_safe_public_url", reject_private)
     route = Route()
     asyncio.run(browser_agent._guard_browser_request(route, Request()))
     assert route.aborted is True
