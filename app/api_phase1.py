@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from typing import Optional
+from datetime import datetime, timedelta, timezone
+import secrets
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -11,7 +13,14 @@ from app.core.reputation import compute_eqs
 from app import db_sqlite as db
 router = APIRouter(tags=["phase1"])
 
-_sessions: dict = {}
+SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def _issue_session(user_id: str) -> str:
+    token = secrets.token_urlsafe(32)
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=SESSION_TTL_SECONDS)).timestamp()
+    db.create_session(user_id, token, expires_at)
+    return token
 
 
 class RegisterBody(BaseModel):
@@ -92,9 +101,8 @@ async def register(body: RegisterBody):
         user = db.register_user(body.username, body.password, body.email)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    token = __import__("secrets").token_hex(24)
-    _sessions[token] = user["id"]
-    return {"ok": True, "user": user, "token": token}
+    token = _issue_session(user["id"])
+    return {"ok": True, "user": user, "token": token, "expires_in": SESSION_TTL_SECONDS}
 
 
 @router.post("/api/login")
@@ -104,15 +112,14 @@ async def login(body: LoginBody):
         user = db.login_user(body.username, body.password)
     except ValueError as e:
         raise HTTPException(401, str(e))
-    token = __import__("secrets").token_hex(24)
-    _sessions[token] = user["id"]
-    return {"ok": True, "user": user, "token": token}
+    token = _issue_session(user["id"])
+    return {"ok": True, "user": user, "token": token, "expires_in": SESSION_TTL_SECONDS}
 
 
 @router.get("/api/logout")
 async def logout(authorization: Optional[str] = Header(None)):
     if authorization and authorization.startswith("Bearer "):
-        _sessions.pop(authorization[7:], None)
+        db.revoke_session(authorization[7:].strip())
     return {"ok": True}
 
 
@@ -120,12 +127,12 @@ async def logout(authorization: Optional[str] = Header(None)):
 async def auth_user(authorization: Optional[str] = Header(None)):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "missing token")
-    uid = _sessions.get(authorization[7:])
+    uid = db.get_session_user(authorization[7:].strip())
     if not uid:
-        raise HTTPException(401, "invalid session")
+        raise HTTPException(401, "invalid or expired session")
     user = db.get_user(uid)
     if not user or not user.get("is_active", 1):
-        _sessions.pop(authorization[7:], None)
+        db.revoke_session(authorization[7:].strip())
         raise HTTPException(401, "user gone or inactive")
     return user
 
