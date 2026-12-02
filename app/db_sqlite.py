@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-DB_PATH = os.getenv("AKSI_SQLITE", "data/aksi_phase1.db")
+DB_PATH = os.getenv("AKSI_SQLITE", "aksi_phase1.db")
 SESSION_TTL_SECONDS = max(300, int(os.getenv("AKSI_SESSION_TTL_SECONDS", "2592000")))
 
 def _token_hash(token: str) -> str:
