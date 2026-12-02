@@ -55,15 +55,16 @@ def test_restore_skips_existing_owned_tasks_without_overwriting(isolated_task_db
     assert task_store.get(task["id"])["report"]["summary"] == "done"
 
 
-def test_restore_rejects_foreign_owner_and_malformed_ids_atomically(isolated_task_db):
-    good = make_task("aksi-task-0000000000000005", "user-a")
-    foreign = make_task("aksi-task-0000000000000006", "user-other")
-    with pytest.raises(ValueError, match="another user"):
-        task_store.restore_owner("user-a", [good, foreign])
-    with pytest.raises(ValueError, match="invalid task ID"):
-        task_store.restore_owner("user-a", [{**good, "id": "bad-id"}])
-    assert task_store.get(good["id"]) is None
+def test_restore_rebinds_foreign_backup_owner_and_rejects_malformed_ids_atomically(isolated_task_db):
+    foreign = make_task("aksi-task-0000000000000005", "user-other")
+    result = task_store.restore_owner("user-a", [foreign])
+    assert result == {"restored": 1, "skipped_existing": 0}
+    assert task_store.get(foreign["id"])["owner_id"] == "user-a"
 
+    good = make_task("aksi-task-0000000000000006", "user-a")
+    with pytest.raises(ValueError, match="invalid task ID"):
+        task_store.restore_owner("user-a", [good, {**good, "id": "bad-id"}])
+    assert task_store.get(good["id"]) is None
 
 def test_backup_api_requires_user_and_validates_format(isolated_task_db, monkeypatch):
     task = make_task("aksi-task-0000000000000007", "user-a")
