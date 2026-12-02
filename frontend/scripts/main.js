@@ -214,6 +214,69 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const memoryBackupPassphrase = document.getElementById('memoryBackupPassphrase');
+    const memoryExportButton = document.getElementById('memoryExportButton');
+    const memoryImportFile = document.getElementById('memoryImportFile');
+    const memoryImportButton = document.getElementById('memoryImportButton');
+    const memoryBackupStatus = document.getElementById('memoryBackupStatus');
+
+    const setMemoryBackupStatus = (message, isError = false) => {
+        if (!memoryBackupStatus) return;
+        memoryBackupStatus.textContent = message;
+        memoryBackupStatus.style.color = isError ? '#ff8fb7' : '#d4c7ff';
+    };
+
+    if (memoryExportButton) {
+        memoryExportButton.addEventListener('click', async () => {
+            const passphrase = memoryBackupPassphrase?.value || '';
+            memoryExportButton.disabled = true;
+            setMemoryBackupStatus('Создаём зашифрованную резервную копию...');
+            try {
+                const backup = await memoryVault.exportEncrypted(passphrase);
+                const blob = new Blob([backup], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `aksi-memory-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                URL.revokeObjectURL(url);
+                setMemoryBackupStatus('Зашифрованная копия сформирована. Сохраните файл отдельно от пароля.');
+            } catch (error) {
+                setMemoryBackupStatus(error instanceof Error ? error.message : String(error), true);
+            } finally {
+                memoryExportButton.disabled = false;
+            }
+        });
+    }
+
+    if (memoryImportButton) {
+        memoryImportButton.addEventListener('click', async () => {
+            const file = memoryImportFile?.files?.[0];
+            const passphrase = memoryBackupPassphrase?.value || '';
+            if (!file) {
+                setMemoryBackupStatus('Сначала выберите файл резервной копии.', true);
+                return;
+            }
+            if (file.size > 8_000_000) {
+                setMemoryBackupStatus('Файл слишком большой (лимит 8 МБ).', true);
+                return;
+            }
+            memoryImportButton.disabled = true;
+            setMemoryBackupStatus('Проверяем и расшифровываем резервную копию...');
+            try {
+                const result = await memoryVault.importEncrypted(await file.text(), passphrase);
+                updateMemoryStatus();
+                setMemoryBackupStatus(`Память восстановлена. Записей: ${result.imported}. Текущая память заменена данными копии.`);
+            } catch (error) {
+                setMemoryBackupStatus(error instanceof Error ? error.message : String(error), true);
+            } finally {
+                memoryImportButton.disabled = false;
+            }
+        });
+    }
+
     refreshKnowledgePreview('искусственный интеллект');
 
     const moodMirrorButton = document.getElementById('moodMirrorButton');
