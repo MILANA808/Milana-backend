@@ -11,7 +11,6 @@ from app.core.reputation import compute_eqs
 from app import db_sqlite as db
 router = APIRouter(tags=["phase1"])
 
-_sessions: dict = {}
 
 
 class RegisterBody(BaseModel):
@@ -93,7 +92,7 @@ async def register(body: RegisterBody):
     except ValueError as e:
         raise HTTPException(400, str(e))
     token = __import__("secrets").token_hex(24)
-    _sessions[token] = user["id"]
+    db.create_session(token, user["id"])
     return {"ok": True, "user": user, "token": token}
 
 
@@ -105,14 +104,14 @@ async def login(body: LoginBody):
     except ValueError as e:
         raise HTTPException(401, str(e))
     token = __import__("secrets").token_hex(24)
-    _sessions[token] = user["id"]
+    db.create_session(token, user["id"])
     return {"ok": True, "user": user, "token": token}
 
 
 @router.get("/api/logout")
 async def logout(authorization: Optional[str] = Header(None)):
     if authorization and authorization.startswith("Bearer "):
-        _sessions.pop(authorization[7:], None)
+        db.revoke_session(authorization[7:])
     return {"ok": True}
 
 
@@ -120,12 +119,12 @@ async def logout(authorization: Optional[str] = Header(None)):
 async def auth_user(authorization: Optional[str] = Header(None)):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "missing token")
-    uid = _sessions.get(authorization[7:])
+    uid = db.get_session_user_id(authorization[7:])
     if not uid:
         raise HTTPException(401, "invalid session")
     user = db.get_user(uid)
     if not user or not user.get("is_active", 1):
-        _sessions.pop(authorization[7:], None)
+        db.revoke_session(authorization[7:])
         raise HTTPException(401, "user gone or inactive")
     return user
 
