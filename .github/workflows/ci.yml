@@ -40,8 +40,6 @@ jobs:
         with:
           node-version: "22"
       - name: Install frontend test dependencies
-        working-directory: frontend
-        run: npm install --no-audit --no-fund
-      - name: Run frontend tests
-        working-directory: frontend
+        run: npm --prefix frontend install --no-audit --no-fund
+      - name: Run frontend tests through root script
         run: npm test
