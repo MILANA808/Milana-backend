@@ -54,16 +54,16 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
     if async_playwright is None: raise HTTPException(503,"Playwright is not installed")
     async with _LOCK:
         pw=await async_playwright().start(); browser=await pw.chromium.launch(headless=body.headless); context=await browser.new_context(); page=await context.new_page()
-        async def guard_navigation(route, request):
-            # Check every navigation, including redirects, before it is sent.
-            if request.is_navigation_request():
-                try:
-                    _safe_public_url(request.url)
-                except HTTPException:
-                    await route.abort()
-                    return
+        async def guard_request(route, request):
+            # Pages can reach internal services through subresources, frames, or
+            # fetch/XHR as well as top-level navigation. Validate every request.
+            try:
+                _safe_public_url(request.url)
+            except HTTPException:
+                await route.abort()
+                return
             await route.continue_()
-        await page.route("**/*", guard_navigation)
+        await page.route("**/*", guard_request)
         sid=secrets.token_urlsafe(32)
         _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
