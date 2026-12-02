@@ -161,8 +161,8 @@ def test_inactive_user_session_is_rejected():
     with TestClient(app) as client:
         headers = login_test_user(client, "inactive")
         token = headers["Authorization"].split(" ", 1)[1]
-        from app.api_phase1 import _sessions
-        user_id = _sessions[token]
+        user_id = db.get_session_user(token)
+        assert user_id is not None
         with db.connect() as conn:
             conn.execute("UPDATE users SET is_active=0 WHERE id=?", (user_id,))
         response = client.get("/api/auth/user", headers=headers)
