@@ -6,11 +6,17 @@ from fastapi import APIRouter, HTTPException, Header
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from app.api.route_auth import require_user, require_task_owner
-from app.task_store import get as load_task
+from app.task_store import get as load_task, export_owner as export_owned_tasks, restore_owner as restore_owned_tasks
 from app.approval import request_approval as create_approval, grant_approval as grant_token, revoke_approval as revoke_token, public_approvals, consume_approval
 router=APIRouter(prefix="/api/core",tags=["AKSI Core"])
 MODULES=["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_agent","app.api.browser_agent","app.api.core"]
 def now(): return datetime.now(timezone.utc).isoformat()
+class TaskBackupBody(BaseModel):
+    format: str = Field(max_length=40)
+    version: int
+    tasks: list[dict] = Field(max_length=500)
+
+
 class ApprovalRequest(BaseModel):
     action:str=Field(min_length=1,max_length=100); reason:str=Field(default="",max_length=1000)
 class ApprovalUse(BaseModel): token:str=Field(min_length=16,max_length=200)
@@ -30,6 +36,32 @@ async def diagnostics_modules():
             module=importlib.import_module(name); result[name]={"ok":True,"router":hasattr(module,"router")}
         except Exception as exc: result[name]={"ok":False,"error_type":type(exc).__name__,"error":str(exc)[:500]}
     return {"ok":all(item["ok"] for item in result.values()),"modules":result}
+@router.get("/tasks/backup/export")
+async def export_task_backup(authorization: str | None = Header(None)):
+    """Export task records for the authenticated user only."""
+    user_id = require_user(authorization)
+    tasks = export_owned_tasks(user_id, limit=500)
+    payload = {"format": "AKSI_TASK_BACKUP", "version": 1, "exported_at": now(), "tasks": tasks}
+    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 8_000_000:
+        raise HTTPException(status_code=413, detail="Task backup exceeds the 8 MB export limit")
+    return payload
+
+
+@router.post("/tasks/backup/restore")
+async def restore_task_backup(body: TaskBackupBody, authorization: str | None = Header(None)):
+    """Restore a task archive without overwriting existing tasks or auto-running work."""
+    user_id = require_user(authorization)
+    if body.format != "AKSI_TASK_BACKUP" or body.version != 1:
+        raise HTTPException(status_code=400, detail="Unsupported AKSI task backup format")
+    if len(json.dumps(body.model_dump(), ensure_ascii=False).encode("utf-8")) > 8_000_000:
+        raise HTTPException(status_code=413, detail="Task backup exceeds the 8 MB import limit")
+    try:
+        result = restore_owned_tasks(user_id, body.tasks)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **result, "execution": "restored tasks are not automatically re-run"}
+
+
 @router.get("/tasks/{task_id}/events")
 async def events(task_id:str, authorization: str | None = Header(None)):
     user_id = require_user(authorization)
