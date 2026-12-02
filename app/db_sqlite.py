@@ -101,6 +101,18 @@ def init_db() -> None:
             )
             """
         )
+        c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+              token_hash TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              expires_at REAL NOT NULL,
+              created_at TEXT NOT NULL
+            )
+            """
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at)")
 
 
 def register_user(username: str, password: str, email: str = "") -> Dict[str, Any]:
@@ -180,3 +192,45 @@ def list_agents() -> list:
     with connect() as c:
         rows = c.execute("SELECT * FROM agents WHERE is_revoked=0 ORDER BY registered_at DESC").fetchall()
     return [dict(r) for r in rows]
+
+
+def create_session(user_id: str, token: str, expires_at: float) -> None:
+    """Persist only a one-way token digest; never store bearer tokens in SQLite."""
+    if not user_id or not token:
+        raise ValueError("user_id and token are required")
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connect() as c:
+        c.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (datetime.now(timezone.utc).timestamp(),))
+        c.execute(
+            "INSERT INTO auth_sessions (token_hash, user_id, expires_at, created_at) VALUES (?,?,?,?)",
+            (digest, user_id, float(expires_at), _utc()),
+        )
+
+
+def get_session_user(token: str) -> Optional[str]:
+    """Return the active user's ID for a valid, unexpired bearer token."""
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc).timestamp()
+    with connect() as c:
+        row = c.execute(
+            """
+            SELECT s.user_id
+            FROM auth_sessions AS s
+            JOIN users AS u ON u.id = s.user_id
+            WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1
+            """,
+            (digest, now),
+        ).fetchone()
+        c.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+    return str(row["user_id"]) if row else None
+
+
+def revoke_session(token: str) -> None:
+    """Revoke a bearer token without retaining its plaintext value."""
+    if not token:
+        return
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connect() as c:
+        c.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (digest,))
