@@ -100,6 +100,15 @@
                         <h3 data-i18n="memory.title">Долгосрочная память</h3>
                         <p id="memoryStatus" class="note"></p>
                         <button type="button" id="memoryClearButton" class="secondary" data-i18n="memory.clear">Очистить память</button>
+                        <div class="memory-backup-controls">
+                            <label for="memoryBackupPassphrase">Пароль резервной копии (не менее 12 символов)</label>
+                            <input id="memoryBackupPassphrase" type="password" minlength="12" autocomplete="new-password" placeholder="Введите пароль для резервной копии">
+                            <button type="button" id="memoryExportButton" class="secondary">Экспортировать зашифрованную копию</button>
+                            <label for="memoryImportFile">Восстановить из копии</label>
+                            <input id="memoryImportFile" type="file" accept="application/json,.json">
+                            <button type="button" id="memoryImportButton" class="secondary">Восстановить память</button>
+                            <p id="memoryBackupStatus" class="note" role="status" aria-live="polite"></p>
+                        </div>
                     </section>
                     <section>
                         <h3 data-i18n="knowledge.title">Источники внешних данных</h3>
