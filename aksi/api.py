@@ -237,7 +237,7 @@ async def web_search(
 
     Uses Tavily or Serper API for real-time search.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "web_search",
@@ -267,7 +267,7 @@ async def analyze_image(
 
     Accepts base64 encoded image or URL.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "vision",
@@ -303,7 +303,7 @@ async def analyze_uploaded_image(
     contents = await file.read()
     image_base64 = base64.b64encode(contents).decode("utf-8")
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "vision",
@@ -333,7 +333,7 @@ async def run_quantum_circuit(
 
     Supports up to 1000 qubits using MPS tensor networks.
     """
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     # Convert gates to dict format
     gates = [
@@ -377,7 +377,7 @@ async def create_bell_state(
     builder = QuantumCircuitBuilder(2)
     builder.h(0).cx(0, 1)
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "quantum",
@@ -416,7 +416,7 @@ async def create_ghz_state(
     builder = QuantumCircuitBuilder(num_qubits)
     builder.ghz()
 
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     result = await agent.execute_tool(
         "quantum",
@@ -445,7 +445,7 @@ async def store_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Store content in vector memory."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
@@ -475,7 +475,7 @@ async def search_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Search vector memory."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
@@ -503,7 +503,7 @@ async def get_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Get specific memory by ID."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
@@ -529,7 +529,7 @@ async def delete_memory(
     user: TokenData = Depends(get_current_user)
 ):
     """Delete a memory."""
-    agent = get_or_create_agent(session_id)
+    agent = get_or_create_agent(session_id, user.user_id)
 
     if not agent.memory or not agent.memory.is_available():
         raise HTTPException(
