@@ -110,8 +110,8 @@ def restore_owner(owner_id: str, tasks: List[Dict[str, Any]]) -> Dict[str, int]:
         if task_id in seen:
             raise ValueError("backup contains duplicate task IDs")
         seen.add(task_id)
-        if task.get("owner_id") not in (None, "", owner_id):
-            raise ValueError("backup contains a task belonging to another user")
+        # The backup owner field is untrusted metadata. Rebind every imported
+        # task to the authenticated user below, allowing cross-account restore.
         if not isinstance(task.get("goal"), str) or not (3 <= len(task["goal"]) <= 10000):
             raise ValueError("backup contains an invalid task goal")
         if not isinstance(task.get("created_at"), str) or not isinstance(task.get("updated_at"), str):
