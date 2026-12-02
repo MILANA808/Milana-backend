@@ -62,3 +62,101 @@ def mark_recoverable() -> List[Dict[str, Any]]:
 def delete(task_id: str) -> None:
     with _conn() as c:
         c.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+
+
+def export_owner(owner_id: str, limit: int = 500) -> List[Dict[str, Any]]:
+    """Return a bounded snapshot containing only tasks owned by one user."""
+    if not owner_id:
+        raise ValueError("owner_id is required")
+    safe_limit = max(1, min(int(limit), 500))
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT payload FROM tasks ORDER BY updated_at DESC"
+        ).fetchall()
+    owned = []
+    for row in rows:
+        task = json.loads(row["payload"])
+        if str(task.get("owner_id") or "") == str(owner_id):
+            owned.append(task)
+            if len(owned) >= safe_limit:
+                break
+    return list(reversed(owned))
+
+
+def restore_owner(owner_id: str, tasks: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Restore validated task snapshots without overwriting existing IDs or re-running work."""
+    import copy
+    import re
+
+    if not owner_id:
+        raise ValueError("owner_id is required")
+    if not isinstance(tasks, list) or len(tasks) > 500:
+        raise ValueError("backup must contain at most 500 tasks")
+
+    allowed_statuses = {
+        "CREATED", "PLANNING", "RESEARCHING", "ANALYZING", "VERIFYING",
+        "RUNNING", "COMPLETED", "FAILED", "STOPPED", "NEEDS_PERMISSION",
+        "RECOVERABLE",
+    }
+    validated = []
+    seen = set()
+    for item in tasks:
+        if not isinstance(item, dict):
+            raise ValueError("each backup task must be an object")
+        task = copy.deepcopy(item)
+        task_id = task.get("id")
+        if not isinstance(task_id, str) or not re.fullmatch(r"aksi-task-[0-9a-f]{16}", task_id):
+            raise ValueError("backup contains an invalid task ID")
+        if task_id in seen:
+            raise ValueError("backup contains duplicate task IDs")
+        seen.add(task_id)
+        # The backup owner field is untrusted metadata. Rebind every imported
+        # task to the authenticated user below, allowing cross-account restore.
+        if not isinstance(task.get("goal"), str) or not (3 <= len(task["goal"]) <= 10000):
+            raise ValueError("backup contains an invalid task goal")
+        if not isinstance(task.get("created_at"), str) or not isinstance(task.get("updated_at"), str):
+            raise ValueError("backup contains invalid task timestamps")
+        status = task.get("status")
+        if status not in allowed_statuses:
+            raise ValueError("backup contains an unsupported task status")
+        task["owner_id"] = str(owner_id)
+        task.pop("_started_epoch", None)
+        if status not in TERMINAL:
+            task["restored_from_status"] = status
+            task["status"] = "STOPPED"
+            task["stop_requested"] = True
+            journal = task.get("journal")
+            if not isinstance(journal, list):
+                journal = []
+            journal.append({
+                "at": _now(),
+                "message": "Restored from backup as a stopped archive; it will not execute automatically.",
+                "status": "restored_archive",
+            })
+            task["journal"] = journal
+        task["updated_at"] = _now()
+        validated.append(task)
+
+    restored = 0
+    skipped = 0
+    with _conn() as c:
+        for task in validated:
+            existing = c.execute("SELECT payload FROM tasks WHERE id=?", (task["id"],)).fetchone()
+            if existing:
+                current = json.loads(existing["payload"])
+                if str(current.get("owner_id") or "") != str(owner_id):
+                    raise ValueError("task ID collision with a different owner")
+                skipped += 1
+                continue
+            c.execute(
+                "INSERT INTO tasks(id,created_at,updated_at,status,payload) VALUES(?,?,?,?,?)",
+                (
+                    task["id"],
+                    task["created_at"],
+                    task["updated_at"],
+                    task["status"],
+                    json.dumps(task, ensure_ascii=False),
+                ),
+            )
+            restored += 1
+    return {"restored": restored, "skipped_existing": skipped}
