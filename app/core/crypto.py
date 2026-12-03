@@ -140,6 +140,50 @@ class AksiCrypto:
             "label": "AKSI",
         }
 
+    @staticmethod
+    def verify_message_with_public_key(
+        message: str, signature_b64: str, public_key_b64: str
+    ) -> bool:
+        """Verify an Ed25519 signature against an independently supplied raw public key."""
+        try:
+            public_raw = base64.b64decode(public_key_b64, validate=True)
+            signature = base64.b64decode(signature_b64, validate=True)
+            if len(public_raw) != 32:
+                return False
+            public_key = Ed25519PublicKey.from_public_bytes(public_raw)
+            public_key.verify(signature, message.encode("utf-8"))
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def verify_seal_with_public_key(
+        payload: Dict[str, Any], seal: Dict[str, Any], trusted_public_key_b64: str
+    ) -> bool:
+        """Verify a seal using a caller-pinned key, not the process-local signer."""
+        try:
+            public_raw = base64.b64decode(trusted_public_key_b64, validate=True)
+            if len(public_raw) != 32 or seal.get("alg") != "Ed25519":
+                return False
+            public_key = Ed25519PublicKey.from_public_bytes(public_raw)
+            expected_did = (
+                "did:aksi:ed25519:" + hashlib.sha256(public_raw).hexdigest()[:32]
+            )
+            if seal.get("did") != expected_did:
+                return False
+            if seal.get("kid") != f"{expected_did}#key-1":
+                return False
+            body = {k: v for k, v in payload.items() if k != "seal"}
+            canonical = _canonical(body)
+            digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            if digest != seal.get("hash_sha256"):
+                return False
+            return AksiCrypto.verify_message_with_public_key(
+                canonical, str(seal.get("signature", "")), trusted_public_key_b64
+            )
+        except Exception:
+            return False
+
     def verify_seal(self, payload: Dict[str, Any], seal: Dict[str, Any]) -> bool:
         body = {k: v for k, v in payload.items() if k != "seal"}
         canonical = _canonical(body)
