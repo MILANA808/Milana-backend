@@ -30,19 +30,20 @@ def test_libsodium_strict_candidate_matches_selected_profile_bitmap():
     )
 
 
-def test_aksi_strict_verifier_matches_all_12_vectors():
-    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    observed = []
-    for vector in fixture["vectors"]:
-        public_b64 = base64.b64encode(bytes.fromhex(vector["public_key"])).decode("ascii")
-        signature_b64 = base64.b64encode(bytes.fromhex(vector["signature"])).decode("ascii")
-        message = bytes.fromhex(vector["message"]).decode("latin1")
-        # This API signs UTF-8 strings; SpecCheck messages are arbitrary bytes.
-        # Test the library directly above for arbitrary bytes. This check covers
-        # strict API input validation and RFC-style text-message handling only.
-        observed.append(AksiCrypto.verify_message_strict_with_public_key(message, signature_b64, public_b64))
-    assert len(observed) == 12
+def test_aksi_strict_api_passes_rfc8032_vector_and_rejects_mutation():
+    public_hex = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    signature = bytes.fromhex(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555"
+        "fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+    )
+    public_b64 = base64.b64encode(bytes.fromhex(public_hex)).decode("ascii")
+    signature_b64 = base64.b64encode(signature).decode("ascii")
+    assert AksiCrypto.verify_message_strict_with_public_key("", signature_b64, public_b64)
+    changed = bytearray(signature)
+    changed[0] ^= 1
+    changed_b64 = base64.b64encode(changed).decode("ascii")
+    assert not AksiCrypto.verify_message_strict_with_public_key("", changed_b64, public_b64)
 
 
-def test_strict_verifier_rejects_malformed_lengths_and_wrong_signature():
+def test_strict_verifier_rejects_malformed_lengths():
     assert not AksiCrypto.verify_message_strict_with_public_key("m", "AA==", "AA==")
