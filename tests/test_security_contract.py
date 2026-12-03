@@ -5,6 +5,7 @@ import json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 import main
+from app.core.crypto import AksiCrypto
 
 
 def test_aksi_proof_is_cryptographically_signed_and_verified():
@@ -26,3 +27,53 @@ def test_aksi_proof_is_cryptographically_signed_and_verified():
 def test_health_exposes_signing_key_persistence_mode():
     result = asyncio.run(main.health())
     assert result["signing_key_mode"] in {"environment", "file", "ephemeral", "unavailable"}
+
+
+def test_ed25519_seal_verifies_against_independently_pinned_public_key(tmp_path):
+    signer = AksiCrypto(key_dir=str(tmp_path / "signer"))
+    payload = {"answer": "integrity test", "count": 3}
+    seal = signer.seal_payload(payload)
+    trusted_key = signer.public_key_b64()
+
+    assert AksiCrypto.verify_seal_with_public_key(payload, seal, trusted_key) is True
+
+    other_signer = AksiCrypto(key_dir=str(tmp_path / "other"))
+    assert AksiCrypto.verify_seal_with_public_key(
+        payload, seal, other_signer.public_key_b64()
+    ) is False
+
+
+def test_ed25519_independent_verifier_rejects_tampering_and_malformed_keys(tmp_path):
+    signer = AksiCrypto(key_dir=str(tmp_path / "signer"))
+    payload = {"answer": "original"}
+    seal = signer.seal_payload(payload)
+    trusted_key = signer.public_key_b64()
+
+    tampered_payload = {"answer": "modified"}
+    assert AksiCrypto.verify_seal_with_public_key(
+        tampered_payload, seal, trusted_key
+    ) is False
+    assert AksiCrypto.verify_seal_with_public_key(payload, seal, "not-base64!") is False
+
+    malformed_seal = dict(seal)
+    malformed_seal["signature"] = "%%%not-base64%%%"
+    assert AksiCrypto.verify_seal_with_public_key(
+        payload, malformed_seal, trusted_key
+    ) is False
+
+
+def test_ed25519_independent_verifier_rejects_did_and_key_id_substitution(tmp_path):
+    signer = AksiCrypto(key_dir=str(tmp_path / "signer"))
+    payload = {"event": "test"}
+    seal = signer.seal_payload(payload)
+    trusted_key = signer.public_key_b64()
+
+    wrong_did = dict(seal, did="did:aksi:ed25519:" + "0" * 32)
+    assert AksiCrypto.verify_seal_with_public_key(
+        payload, wrong_did, trusted_key
+    ) is False
+
+    wrong_kid = dict(seal, kid="did:aksi:ed25519:wrong#key-1")
+    assert AksiCrypto.verify_seal_with_public_key(
+        payload, wrong_kid, trusted_key
+    ) is False
