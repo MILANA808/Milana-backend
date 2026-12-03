@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
@@ -37,11 +38,24 @@ class AksiCrypto:
 
     def _paths(self) -> Tuple[str, str]:
         base = self.key_dir or ".aksi_keys"
-        os.makedirs(base, exist_ok=True)
+        os.makedirs(base, mode=0o700, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(base, 0o700)
         return (
             os.path.join(base, "aksi_private_ed25519.pem"),
             os.path.join(base, "aksi_public_ed25519.pem"),
         )
+
+    def _load_file_key(self, priv_path: str) -> None:
+        with open(priv_path, "rb") as f:
+            key = serialization.load_pem_private_key(f.read(), password=None)
+        if not isinstance(key, Ed25519PrivateKey):
+            raise TypeError("AKSI key must be Ed25519")
+        if os.name == "posix":
+            os.chmod(priv_path, 0o600)
+        self._private = key
+        self._public = key.public_key()
+        self.key_source = "file"
 
     def _load_or_create(self) -> None:
         # Inject a stable Ed25519 PKCS#8 PEM or DER key as base64 from a secret manager.
@@ -62,33 +76,56 @@ class AksiCrypto:
 
         priv_path, pub_path = self._paths()
         if os.path.isfile(priv_path):
-            with open(priv_path, "rb") as f:
-                key = serialization.load_pem_private_key(f.read(), password=None)
-            if not isinstance(key, Ed25519PrivateKey):
-                raise TypeError("AKSI key must be Ed25519")
-            self._private = key
-            self._public = key.public_key()
-            self.key_source = "file"
+            self._load_file_key(priv_path)
             return
-        self._private = Ed25519PrivateKey.generate()
-        self._public = self._private.public_key()
-        if self.key_dir or os.getenv("AKSI_PERSIST_KEYS") == "1":
-            with open(priv_path, "wb") as f:
-                f.write(
-                    self._private.private_bytes(
-                        encoding=serialization.Encoding.PEM,
-                        format=serialization.PrivateFormat.PKCS8,
-                        encryption_algorithm=serialization.NoEncryption(),
-                    )
-                )
+
+        persist = bool(self.key_dir) or os.getenv("AKSI_PERSIST_KEYS") == "1"
+        require_persistent = os.getenv("AKSI_REQUIRE_PERSISTENT_SIGNING_KEY") == "1"
+        if not persist and require_persistent:
+            raise RuntimeError(
+                "Persistent AKSI signing key required; configure AKSI_PRIVATE_KEY_B64, "
+                "AKSI_KEY_DIR, or AKSI_PERSIST_KEYS=1"
+            )
+
+        key = Ed25519PrivateKey.generate()
+        if persist:
+            private_pem = key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            )
+            temp_path = None
+            try:
+                # Write and fsync a complete temporary key before atomically publishing
+                # it. A concurrent worker can only observe a complete private key.
+                with tempfile.NamedTemporaryFile(
+                    mode="wb", dir=os.path.dirname(priv_path),
+                    prefix=".aksi-private-", delete=False
+                ) as temp_file:
+                    temp_path = temp_file.name
+                    os.chmod(temp_path, 0o600)
+                    temp_file.write(private_pem)
+                    temp_file.flush()
+                    os.fsync(temp_file.fileno())
+                try:
+                    os.link(temp_path, priv_path)
+                except FileExistsError:
+                    self._load_file_key(priv_path)
+                    return
+            finally:
+                if temp_path and os.path.exists(temp_path):
+                    os.unlink(temp_path)
+            public_pem = key.public_key().public_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
             with open(pub_path, "wb") as f:
-                f.write(
-                    self._public.public_bytes(
-                        encoding=serialization.Encoding.PEM,
-                        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                    )
-                )
+                f.write(public_pem)
+            if os.name == "posix":
+                os.chmod(pub_path, 0o644)
             self.key_source = "file"
+        self._private = key
+        self._public = key.public_key()
 
     def public_key_raw(self) -> bytes:
         return self._public.public_bytes(
