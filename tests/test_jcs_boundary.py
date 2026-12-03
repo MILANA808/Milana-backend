@@ -27,3 +27,16 @@ def test_parse_and_canonicalize_returns_utf8_bytes():
     assert parse_and_canonicalize('{"z":"Привет","a":true}') == (
         '{"a":true,"z":"Привет"}'.encode("utf-8")
     )
+
+
+def test_shared_jcs_vectors_match_javascript_contract():
+    import json
+    from pathlib import Path
+
+    vectors = json.loads(
+        (Path(__file__).parent / "fixtures" / "aksi-jcs-vectors.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    for vector in vectors:
+        assert canonicalize_jcs(vector["input"]).decode("utf-8") == vector["canonical"]
