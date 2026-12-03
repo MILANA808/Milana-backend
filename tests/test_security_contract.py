@@ -115,3 +115,36 @@ def test_ed25519_rfc8032_test_vector_1():
         "changed", base64.b64encode(signature).decode("ascii"),
         base64.b64encode(public_raw).decode("ascii")
     )
+
+
+def test_ed25519_file_key_persists_and_uses_restrictive_permissions(tmp_path):
+    import os
+    import stat
+
+    key_dir = tmp_path / "aksi-keys"
+    first = AksiCrypto(key_dir=str(key_dir))
+    second = AksiCrypto(key_dir=str(key_dir))
+
+    assert first.key_source == "file"
+    assert second.key_source == "file"
+    assert first.get_did() == second.get_did()
+
+    if os.name == "posix":
+        private_mode = stat.S_IMODE(
+            (key_dir / "aksi_private_ed25519.pem").stat().st_mode
+        )
+        directory_mode = stat.S_IMODE(key_dir.stat().st_mode)
+        assert private_mode == 0o600
+        assert directory_mode == 0o700
+
+
+def test_ed25519_can_require_persistent_signing_key(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AKSI_PRIVATE_KEY_B64", raising=False)
+    monkeypatch.delenv("AKSI_KEY_DIR", raising=False)
+    monkeypatch.delenv("AKSI_PERSIST_KEYS", raising=False)
+    monkeypatch.setenv("AKSI_REQUIRE_PERSISTENT_SIGNING_KEY", "1")
+
+    import pytest
+    with pytest.raises(RuntimeError, match="Persistent AKSI signing key required"):
+        AksiCrypto()
