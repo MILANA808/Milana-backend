@@ -148,3 +148,30 @@ def test_ed25519_can_require_persistent_signing_key(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="Persistent AKSI signing key required"):
         AksiCrypto()
+
+
+def test_backend_default_verifier_uses_strict_ed25519_and_rejects_noncanonical_scalar(tmp_path):
+    signer = AksiCrypto(key_dir=str(tmp_path / "strict-signer"))
+    message = "backend strict verifier"
+    signature_b64 = signer.sign_message(message)
+
+    assert signer.verify_message(message, signature_b64)
+
+    signature = bytearray(base64.b64decode(signature_b64, validate=True))
+    signature[63] |= 0x80
+    malformed_b64 = base64.b64encode(signature).decode("ascii")
+    assert not signer.verify_message(message, malformed_b64)
+
+
+def test_backend_seal_verifier_rejects_noncanonical_scalar(tmp_path):
+    signer = AksiCrypto(key_dir=str(tmp_path / "strict-seal-signer"))
+    payload = {"event": "strict scalar test"}
+    seal = signer.seal_payload(payload)
+    signature = bytearray(base64.b64decode(seal["signature"], validate=True))
+    signature[63] |= 0x80
+    seal["signature"] = base64.b64encode(signature).decode("ascii")
+
+    assert not signer.verify_seal(payload, seal)
+    assert not AksiCrypto.verify_seal_with_public_key(
+        payload, seal, signer.public_key_b64()
+    )
