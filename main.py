@@ -355,6 +355,7 @@ async def proof():
             "verified": verified,
             "algorithm": "Ed25519",
             "scope": "signature integrity only",
+            "verification_profile": "AKSI-Ed25519-Strict-v1",
             "claim_boundary": "A valid signature does not establish factual truth."
         },
         "timestamp": datetime.now(timezone.utc).isoformat()
@@ -369,7 +370,14 @@ async def seal_verify(body:dict):
     from app.core.crypto import get_crypto
     payload=body.get("payload") or body.get("data") or body; seal=body.get("seal") or (payload.get("seal") if isinstance(payload,dict) else None)
     if not isinstance(payload,dict) or not isinstance(seal,dict): raise HTTPException(400,"payload and seal required")
-    return {"ok":get_crypto().verify_seal(payload,seal),"did":get_crypto().get_did()}
+    verified = get_crypto().verify_seal(payload, seal)
+    return {
+        "ok": verified,
+        "signature_valid": verified,
+        "verification_profile": "AKSI-Ed25519-Strict-v1",
+        "scope": "signature integrity only",
+        "did": get_crypto().get_did(),
+    }
 @app.post("/aksi/proof/stable")
 async def stable(request:ProofStableRequest):
     entry={"signature":request.signature,"timestamp":request.timestamp or datetime.now(timezone.utc).isoformat(),"metrics":request.metrics or aksi_metrics,"stable":True}; proof_storage.append(entry); return {"status":"proof_recorded","entry":entry}
