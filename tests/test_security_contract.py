@@ -98,7 +98,11 @@ def test_ed25519_rfc8032_test_vector_1():
     )
 
     private_key = Ed25519PrivateKey.from_private_bytes(seed)
-    public_raw = private_key.public_key().public_bytes_raw()
+    from cryptography.hazmat.primitives import serialization
+    public_raw = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
     signature = private_key.sign(b"")
 
     assert public_raw.hex() == expected_public
