@@ -194,6 +194,27 @@ class AksiCrypto:
             return False
 
     @staticmethod
+    def verify_message_strict_with_public_key(
+        message: str, signature_b64: str, public_key_b64: str
+    ) -> bool:
+        """Verify using the strict Ed25519 acceptance behavior of pinned libsodium.
+
+        This is a separate opt-in verifier. Existing compatibility verification
+        remains unchanged until all protocol consumers explicitly migrate.
+        """
+        try:
+            from nacl.signing import VerifyKey
+
+            public_raw = base64.b64decode(public_key_b64, validate=True)
+            signature = base64.b64decode(signature_b64, validate=True)
+            if len(public_raw) != 32 or len(signature) != 64:
+                return False
+            VerifyKey(public_raw).verify(message.encode("utf-8"), signature)
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
     def verify_seal_with_public_key(
         payload: Dict[str, Any], seal: Dict[str, Any], trusted_public_key_b64: str
     ) -> bool:
