@@ -156,11 +156,10 @@ class AksiCrypto:
         return base64.b64encode(sig).decode("ascii")
 
     def verify_message(self, message: str, signature_b64: str) -> bool:
-        try:
-            self._public.verify(base64.b64decode(signature_b64), message.encode("utf-8"))
-            return True
-        except Exception:
-            return False
+        """Verify process-local signatures using the pinned strict Ed25519 verifier."""
+        return self.verify_message_strict_with_public_key(
+            message, signature_b64, self.public_key_b64()
+        )
 
     def seal_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         body = {k: v for k, v in payload.items() if k != "seal"}
@@ -236,7 +235,7 @@ class AksiCrypto:
             digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
             if digest != seal.get("hash_sha256"):
                 return False
-            return AksiCrypto.verify_message_with_public_key(
+            return AksiCrypto.verify_message_strict_with_public_key(
                 canonical, str(seal.get("signature", "")), trusted_public_key_b64
             )
         except Exception:
