@@ -14,11 +14,14 @@ def require_user(authorization: Optional[str] = Header(None)) -> str:
     token = authorization[7:].strip()
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required")
-    # The current login implementation owns the session registry. Import lazily
-    # to avoid router-import cycles during FastAPI startup.
+    # Resolve the bearer token through the durable SQLite session store.
+    # Support the current and legacy function names without depending on
+    # the removed in-memory _sessions registry.
     try:
-        from app.api_phase1 import _sessions
-        user_id = _sessions.get(token)
+        get_session_user = getattr(db, "get_session_user", None)
+        if get_session_user is None:
+            get_session_user = getattr(db, "get_session_user_id", None)
+        user_id = get_session_user(token) if get_session_user else None
         user = db.get_user(user_id) if user_id else None
     except Exception:
         user = None
