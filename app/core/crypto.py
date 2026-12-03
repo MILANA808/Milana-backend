@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
@@ -93,16 +94,27 @@ class AksiCrypto:
                 format=serialization.PrivateFormat.PKCS8,
                 encryption_algorithm=serialization.NoEncryption(),
             )
+            temp_path = None
             try:
-                fd = os.open(priv_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                # Another worker created the identity concurrently; load its key.
-                self._load_file_key(priv_path)
-                return
-            with os.fdopen(fd, "wb") as f:
-                f.write(private_pem)
-                f.flush()
-                os.fsync(f.fileno())
+                # Write and fsync a complete temporary key before atomically publishing
+                # it. A concurrent worker can only observe a complete private key.
+                with tempfile.NamedTemporaryFile(
+                    mode="wb", dir=os.path.dirname(priv_path),
+                    prefix=".aksi-private-", delete=False
+                ) as temp_file:
+                    temp_path = temp_file.name
+                    os.chmod(temp_path, 0o600)
+                    temp_file.write(private_pem)
+                    temp_file.flush()
+                    os.fsync(temp_file.fileno())
+                try:
+                    os.link(temp_path, priv_path)
+                except FileExistsError:
+                    self._load_file_key(priv_path)
+                    return
+            finally:
+                if temp_path and os.path.exists(temp_path):
+                    os.unlink(temp_path)
             public_pem = key.public_key().public_bytes(
                 encoding=serialization.Encoding.PEM,
                 format=serialization.PublicFormat.SubjectPublicKeyInfo,
