@@ -180,7 +180,7 @@ class AksiCrypto:
     def verify_message_with_public_key(
         message: str, signature_b64: str, public_key_b64: str
     ) -> bool:
-        """Verify an Ed25519 signature against an independently supplied raw public key."""
+        """Compatibility verification via PyCA/OpenSSL; not the AKSI strict profile."""
         try:
             public_raw = base64.b64decode(public_key_b64, validate=True)
             signature = base64.b64decode(signature_b64, validate=True)
