@@ -100,6 +100,27 @@ class IanaRegistryTests(unittest.TestCase):
         with self.assertRaises(RegistryFormatError):
             IanaSpecialPurposeRegistry.from_csv(csv_text)
 
+    def test_normalized_official_ipv4_snapshot_parses_all_prefixes(self):
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "security_poc" / "data" / "iana-ipv4-special-registry.csv"
+        registry = IanaSpecialPurposeRegistry.from_csv(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(registry.entries), 26)
+        self.assertFalse(registry.evaluate("192.88.99.2").allowed)
+        self.assertTrue(registry.evaluate("192.0.0.9").allowed)
+        self.assertFalse(registry.evaluate("192.0.0.1").allowed)
+
+    def test_normalized_official_ipv6_snapshot_parses_all_prefixes(self):
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "security_poc" / "data" / "iana-ipv6-special-registry.csv"
+        registry = IanaSpecialPurposeRegistry.from_csv(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(registry.entries), 25)
+        self.assertTrue(registry.evaluate("64:ff9b::1").allowed)
+        self.assertFalse(registry.evaluate("5f00::1").allowed)
+        self.assertFalse(registry.evaluate("2001::1").allowed)
+        self.assertTrue(registry.evaluate("2001:1::3").allowed)
+
 
 if __name__ == "__main__":
     unittest.main()
