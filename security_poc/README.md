@@ -63,3 +63,20 @@ Those require an isolated integration test environment and observation at the ne
 ## Rights and safety
 
 Tests use only synthetic address literals and deterministic local fixtures. No third-party hosts are contacted. No third-party source code is copied into this PoC. The implementation uses Python's standard library. The repository's existing license and notices remain authoritative.
+
+## Reproducible import from original IANA CSV
+
+The checked-in CSV extracts were originally normalized from the public HTML tables. To reproduce them from IANA's downloadable CSV files, download both original files from these official links:
+
+- IPv4: https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv
+- IPv6: https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv
+
+Then run from the repository root:
+
+```sh
+python -m security_poc.import_iana_csv --ipv4 /path/to/iana-ipv4-special-registry-1.csv --ipv6 /path/to/iana-ipv6-special-registry-1.csv
+```
+
+This writes deterministic three-column normalized CSV files and `iana-raw-import-manifest.json`. The generated manifest records the SHA-256 of the exact raw source bytes as well as normalized output hashes and row/prefix counts. To verify that a later import reproduces existing generated outputs without modifying them, run the same command with `--check`.
+
+The importer itself is offline and never fetches URLs. The user must obtain the raw CSV files directly from IANA. A successful import proves byte-level provenance for the supplied local files and deterministic normalization; it does not prove that the local files were downloaded securely unless their acquisition is independently verified. Do not overwrite the current checked-in normalized snapshots until the imported output has been reviewed and compared.
