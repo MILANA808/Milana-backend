@@ -207,3 +207,33 @@ def test_missing_task_is_not_created_by_approval_operation(monkeypatch, tmp_path
         )
     assert exc.value.status_code == 404
     assert task_store.get("missing-task") is None
+
+
+def test_stale_task_save_preserves_concurrent_approval_transition(monkeypatch, tmp_path):
+    task_id = seed_task(monkeypatch, tmp_path, "task-stale-save")
+    stale_snapshot = task_store.get(task_id)
+
+    request = asyncio.run(
+        approval.request_approval(
+            task_id,
+            "browser.click",
+            requester_id="owner",
+            assigned_approver_id="reviewer",
+        )
+    )
+    token = asyncio.run(
+        approval.grant_approval(task_id, request["id"], approver_id="reviewer")
+    )
+
+    # Simulate the worker persisting a pre-approval in-memory snapshot.
+    stale_snapshot["status"] = "ANALYZING"
+    task_store.save(stale_snapshot)
+
+    persisted = task_store.get(task_id)
+    assert persisted["approvals"][0]["status"] == "GRANTED"
+    assert persisted["approvals"][0]["token_hash"] == approval.token_hash(token)
+
+    consumed = asyncio.run(
+        approval.consume_approval(task_id, token, "browser.click")
+    )
+    assert consumed["status"] == "CONSUMED"
