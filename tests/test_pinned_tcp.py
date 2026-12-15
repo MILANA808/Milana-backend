@@ -93,6 +93,30 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
                         open_pinned_tcp(plan, iana_registry=REGISTRY)
                 dial.assert_not_called()
 
+    def test_tls_wrapper_rejects_socket_with_wrong_connected_peer(self):
+        plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "example.com")
+        sock = mock.Mock()
+        sock.getpeername.return_value = ("127.0.0.1", 443)
+        context = mock.Mock()
+        context.verify_mode = 2
+        context.check_hostname = True
+        with self.assertRaises(PinnedConnectError):
+            wrap_pinned_tls(sock, plan, context)
+        context.wrap_socket.assert_not_called()
+
+    def test_tls_wrapper_uses_plan_hostname_after_peer_check(self):
+        plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "example.com")
+        sock = mock.Mock()
+        sock.getpeername.return_value = ("8.8.8.8", 443)
+        context = mock.Mock()
+        context.verify_mode = 2
+        context.check_hostname = True
+        wrapped = mock.Mock()
+        context.wrap_socket.return_value = wrapped
+        result = wrap_pinned_tls(sock, plan, context)
+        self.assertIs(result, wrapped)
+        context.wrap_socket.assert_called_once_with(sock, server_hostname="example.com")
+
     def test_connector_rejects_private_answer_set_before_dial(self):
         plan = PinnedConnectionPlan("example.com", 443, ("127.0.0.1",), "127.0.0.1", "example.com")
         with mock.patch("security_poc.pinned_tcp._dial_literal_ip") as dial:
