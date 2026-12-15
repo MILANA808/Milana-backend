@@ -41,8 +41,35 @@ def init() -> None:
 
 
 def save(task: Dict[str, Any]) -> None:
-    task["updated_at"] = task.get("updated_at") or _now()
-    with _conn() as connection:
+    """Persist a task without overwriting approval transitions made by mutate().
+
+    Worker code may hold an older in-memory task snapshot while approval routes
+    update the same row transactionally. Merge approval records under the same
+    SQLite write lock: persisted records win for existing IDs, while genuinely
+    new records in the incoming snapshot remain available for import/test setup.
+    """
+    connection = _conn()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT payload FROM tasks WHERE id=?", (task["id"],)
+        ).fetchone()
+        if row is not None:
+            persisted = json.loads(row["payload"])
+            persisted_approvals = persisted.get("approvals", [])
+            incoming_approvals = task.get("approvals", [])
+            merged = list(persisted_approvals)
+            known_ids = {
+                item.get("id")
+                for item in persisted_approvals
+                if isinstance(item, dict) and item.get("id") is not None
+            }
+            for item in incoming_approvals:
+                if not isinstance(item, dict) or item.get("id") not in known_ids:
+                    merged.append(item)
+            task["approvals"] = merged
+
+        task["updated_at"] = task.get("updated_at") or _now()
         connection.execute(
             "INSERT INTO tasks(id,created_at,updated_at,status,payload) VALUES(?,?,?,?,?) "
             "ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload",
@@ -54,6 +81,12 @@ def save(task: Dict[str, Any]) -> None:
                 json.dumps(task, ensure_ascii=False),
             ),
         )
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def get(task_id: str) -> Optional[Dict[str, Any]]:
