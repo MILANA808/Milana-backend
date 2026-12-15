@@ -21,7 +21,7 @@ The policy rejects an entire answer set if it is empty, malformed, contains any 
 - applies longest-prefix matching so a more-specific entry takes precedence over a parent prefix;
 - requires both `Destination` and `Globally Reachable` to be true for a matched registry entry to be allowed.
 
-Integration: `evaluate_answer_set(..., iana_registry=registry)` now consults the parser for each globally classified address. If a longest-prefix IANA record matches, both Destination and Globally Reachable must be true or the address is rejected. An unlisted address is not approved by IANA; it falls back to the base Python `is_global` policy for ordinary global-unicast space. The two conservative compatibility-deny ranges remain active even when a registry is supplied. The caller must provide a complete, dated, integrity-checked registry snapshot; the repository still does not vendor official CSV snapshots. Tests use synthetic fixtures and do not establish completeness or freshness of any real snapshot.
+Integration: `evaluate_answer_set(..., iana_registry=registry)` requires a non-empty parsed registry object; a missing, invalid, or empty registry fails closed. If a longest-prefix IANA record matches, both Destination and Globally Reachable must be true or the address is rejected. An unlisted address is not approved by IANA; it falls back to the base Python `is_global` policy for ordinary global-unicast space. The two conservative compatibility-deny ranges remain active even when a registry is supplied. The caller must provide a complete, dated, integrity-checked registry snapshot; the repository still does not vendor official CSV snapshots. Tests use synthetic fixtures and do not establish completeness or freshness of any real snapshot.
 
 ## Source and compatibility policy
 
@@ -38,7 +38,7 @@ A local check on Python 3.13.5 found two conservative-override cases where `is_g
 
 Both prefixes are therefore explicitly denied by this PoC, even when the runtime reports `is_global=True`. The IPv4 override denies the whole /24, not just the listed /32; the IPv6 override denies the whole /16. This is intentionally conservative and may reject addresses that might have exceptional use.
 
-The two overrides are **not a complete vendored copy of the IANA registries**. The next step is to obtain dated official CSV snapshots, record their retrieval date and SHA-256 digests, add them as data with source attribution, and test the parser against the complete snapshots. The parser must then be integrated only after the handling of unlisted ranges is explicitly specified and reviewed.
+The two overrides are **not a complete vendored copy of the IANA registries**. The next step is to obtain dated official CSV snapshots, record their retrieval date and SHA-256 digests, add them as data with source attribution, and test the parser against the complete snapshots. Until that is done, this code remains a test harness: synthetic fixtures do not establish that a supplied registry is complete, authentic, or current.
 
 ## Run
 
