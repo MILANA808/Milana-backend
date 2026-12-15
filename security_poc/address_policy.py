@@ -8,6 +8,15 @@ from typing import Iterable
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
+# Conservative overrides for special-purpose ranges where Python 3.13.5
+# reports is_global=True while the IANA registry says Globally Reachable=False.
+# These are deliberately denied as whole prefixes; this may reject exceptional
+# sub-allocations, which is safer for this PoC than permitting an ambiguous range.
+IANA_NON_GLOBAL_OVERRIDE_NETWORKS = (
+    "192.88.99.0/24",  # Deprecated 6to4 relay anycast; IANA marks .2 not globally reachable.
+    "5f00::/16",       # Segment Routing (SRv6) SIDs; IANA Globally Reachable=False.
+)
+
 
 @dataclass(frozen=True)
 class Decision:
@@ -50,7 +59,8 @@ def evaluate_answer_set(
         raw_answers = tuple(answers)
         if not raw_answers:
             return Decision(False, "empty_answer_set", ())
-        deny = _parse_deny_networks(deny_networks)
+        special_deny = _parse_deny_networks(IANA_NON_GLOBAL_OVERRIDE_NETWORKS)
+        operator_deny = _parse_deny_networks(deny_networks)
         parsed = tuple(_parse_address(value) for value in raw_answers)
     except (TypeError, ValueError):
         return Decision(False, "malformed_input", ())
@@ -61,7 +71,12 @@ def evaluate_answer_set(
             return Decision(False, "non_global_address", normalized)
         if any(
             address.version == network.version and address in network
-            for network in deny
+            for network in special_deny
+        ):
+            return Decision(False, "iana_non_global_special_range", normalized)
+        if any(
+            address.version == network.version and address in network
+            for network in operator_deny
         ):
             return Decision(False, "operator_denied_network", normalized)
 
