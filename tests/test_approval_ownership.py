@@ -237,3 +237,32 @@ def test_stale_task_save_preserves_concurrent_approval_transition(monkeypatch, t
         approval.consume_approval(task_id, token, "browser.click")
     )
     assert consumed["status"] == "CONSUMED"
+
+
+def test_concurrent_revoke_and_consume_have_one_atomic_winner(monkeypatch, tmp_path):
+    task_id = seed_task(monkeypatch, tmp_path, "task-revoke-consume-race")
+    request = asyncio.run(
+        approval.request_approval(
+            task_id,
+            "browser.click",
+            requester_id="owner",
+            assigned_approver_id="reviewer",
+        )
+    )
+    token = asyncio.run(
+        approval.grant_approval(task_id, request["id"], approver_id="reviewer")
+    )
+
+    results = run_concurrently(
+        approval.revoke_approval(task_id, request["id"]),
+        approval.consume_approval(task_id, token, "browser.click"),
+    )
+    final_status = task_store.get(task_id)["approvals"][0]["status"]
+
+    if final_status == "REVOKED":
+        assert results.count(None) == 1
+        assert 403 in results
+    else:
+        assert final_status == "CONSUMED"
+        assert isinstance(results[1], dict)
+        assert 409 in results
