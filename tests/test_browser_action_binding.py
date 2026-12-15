@@ -51,9 +51,16 @@ def seed(monkeypatch, tmp_path):
             "page": page,
             "task_id": "task-browser",
             "owner_id": "owner",
+            "action_lock": asyncio.Lock(),
         }
     })
     return page
+
+
+def test_browser_routes_register_navigation_and_bound_approval():
+    paths = {route.path for route in browser_agent.router.routes}
+    assert "/api/agent/browser/sessions/{session_id}/navigate" in paths
+    assert "/api/agent/browser/sessions/{session_id}/approval" in paths
 
 
 def test_click_approval_is_bound_to_session_url_and_selector(monkeypatch, tmp_path):
