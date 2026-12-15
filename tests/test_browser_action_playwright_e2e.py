@@ -4,6 +4,9 @@ This test uses a real Playwright page and real FastAPI routes. Authentication is
 isolated with test-only bearer identities; no production credentials are used.
 """
 import asyncio
+import os
+
+import pytest
 from datetime import datetime, timezone
 
 import httpx
@@ -129,5 +132,9 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
         await browser.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("AKSI_RUN_CHROMIUM_E2E") != "1",
+    reason="Run only in the dedicated Chromium E2E workflow",
+)
 def test_two_party_browser_approval_in_real_chromium(monkeypatch, tmp_path):
     asyncio.run(_run_browser_approval_e2e(monkeypatch, tmp_path))
