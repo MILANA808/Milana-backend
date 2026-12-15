@@ -80,6 +80,19 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         with self.assertRaises(PinnedConnectError):
             wrap_pinned_tls(mock.Mock(), plan, context)
 
+    def test_connector_rejects_inconsistent_plan_fields_before_dial(self):
+        cases = (
+            PinnedConnectionPlan("attacker.example", 443, ("8.8.8.8",), "8.8.8.8", "example.com"),
+            PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "attacker.example"),
+            PinnedConnectionPlan("example.com", 443, ("8.8.8.8", "1.1.1.1"), "1.1.1.1", "example.com"),
+        )
+        for plan in cases:
+            with self.subTest(plan=plan):
+                with mock.patch("security_poc.pinned_tcp._dial_literal_ip") as dial:
+                    with self.assertRaises(PinnedConnectError):
+                        open_pinned_tcp(plan, iana_registry=REGISTRY)
+                dial.assert_not_called()
+
     def test_connector_rejects_private_answer_set_before_dial(self):
         plan = PinnedConnectionPlan("example.com", 443, ("127.0.0.1",), "127.0.0.1", "example.com")
         with mock.patch("security_poc.pinned_tcp._dial_literal_ip") as dial:
