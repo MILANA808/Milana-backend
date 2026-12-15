@@ -1,17 +1,17 @@
 """Real Chromium E2E for the two-party Browser Actions approval flow.
 
-This test uses a real Playwright page and real FastAPI routes. Authentication is
-isolated with test-only bearer identities; no production credentials are used.
+This test creates the browser session through the real FastAPI route. It therefore
+covers Playwright launch, BrowserContext creation, service-worker policy,
+context-wide request interception, session ownership, and approval execution.
+Authentication uses isolated test-only bearer identities.
 """
 import asyncio
 import os
-
-import pytest
 from datetime import datetime, timezone
 
 import httpx
+import pytest
 from fastapi import FastAPI
-from playwright.async_api import async_playwright
 
 import app.api.browser_agent as browser_agent
 import app.api.core as core
@@ -38,8 +38,9 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
         db_sqlite.create_session(user_id, token, expires_at)
 
     now = datetime.now(timezone.utc).isoformat()
+    task_id = "task-playwright-browser"
     task_store.save({
-        "id": "task-playwright-browser",
+        "id": task_id,
         "owner_id": owner_user["id"],
         "created_at": now,
         "updated_at": now,
@@ -52,33 +53,32 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
     app.include_router(core.router)
     app.include_router(browser_agent.router)
 
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
-        page = await browser.new_page()
-        await page.set_content("""
-          <!doctype html>
-          <html><body>
-            <button id="pay" onclick="document.querySelector('#status').textContent='clicked'">Pay</button>
-            <button id="delete" onclick="document.querySelector('#status').textContent='deleted'">Delete</button>
-            <output id="status">waiting</output>
-          </body></html>
-        """)
-
-        monkeypatch.setattr(browser_agent, "_SESSIONS", {
-            "playwright-e2e-session": {
-                "page": page,
-                "task_id": "task-playwright-browser",
-                "owner_id": owner_user["id"],
-                "action_lock": asyncio.Lock(),
-            }
-        })
-
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            owner = {"Authorization": "Bearer owner-test-token"}
-            reviewer = {"Authorization": "Bearer reviewer-test-token"}
-            attacker = {"Authorization": "Bearer attacker-test-token"}
-            base = "/api/agent/browser/sessions/playwright-e2e-session"
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        owner = {"Authorization": "Bearer owner-test-token"}
+        reviewer = {"Authorization": "Bearer reviewer-test-token"}
+        attacker = {"Authorization": "Bearer attacker-test-token"}
+        session_id = None
+        base = None
+        try:
+            created = await client.post(
+                "/api/agent/browser/sessions",
+                headers=owner,
+                json={"browser_actions": True, "headless": True, "task_id": task_id},
+            )
+            assert created.status_code == 200, created.text
+            session_id = created.json()["session_id"]
+            base = f"/api/agent/browser/sessions/{session_id}"
+            session = browser_agent._SESSIONS[session_id]
+            page = session["page"]
+            await page.set_content("""
+              <!doctype html>
+              <html><body>
+                <button id="pay" onclick="document.querySelector('#status').textContent='clicked'">Pay</button>
+                <button id="delete" onclick="document.querySelector('#status').textContent='deleted'">Delete</button>
+                <output id="status">waiting</output>
+              </body></html>
+            """)
 
             requested = await client.post(
                 f"{base}/approval",
@@ -93,13 +93,13 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             approval_id = requested.json()["approval"]["id"]
 
             attacker_grant = await client.post(
-                f"/api/core/tasks/task-playwright-browser/approval/{approval_id}/grant",
+                f"/api/core/tasks/{task_id}/approval/{approval_id}/grant",
                 headers=attacker,
             )
             assert attacker_grant.status_code == 403, attacker_grant.text
 
             granted = await client.post(
-                f"/api/core/tasks/task-playwright-browser/approval/{approval_id}/grant",
+                f"/api/core/tasks/{task_id}/approval/{approval_id}/grant",
                 headers=reviewer,
             )
             assert granted.status_code == 200, granted.text
@@ -128,8 +128,10 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             )
             assert replay.status_code == 403, replay.text
             assert await page.locator("#status").inner_text() == "clicked"
-
-        await browser.close()
+        finally:
+            if session_id and session_id in browser_agent._SESSIONS:
+                closed = await client.delete(base, headers=owner)
+                assert closed.status_code == 200, closed.text
 
 
 @pytest.mark.skipif(
