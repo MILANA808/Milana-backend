@@ -86,10 +86,18 @@ def open_pinned_tcp(
 
 def wrap_pinned_tls(sock: socket.socket, plan: PinnedConnectionPlan, context: ssl.SSLContext) -> ssl.SSLSocket:
     """Wrap pinned TCP while retaining certificate and hostname verification."""
+    if not isinstance(plan, PinnedConnectionPlan):
+        raise PinnedConnectError("a pinned connection plan is required")
     if plan.port != 443 or not plan.tls_server_name:
         raise PinnedConnectError("TLS is only available for HTTPS plans")
     if plan.tls_server_name != plan.hostname:
         raise PinnedConnectError("TLS server name must match the validated plan hostname")
     if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
         raise PinnedConnectError("TLS context must verify certificates and hostnames")
+    try:
+        peer = sock.getpeername()[0]
+    except (AttributeError, OSError, TypeError, IndexError) as exc:
+        raise PinnedConnectError("connected TCP peer could not be verified before TLS") from exc
+    if not connected_peer_matches_plan(plan, peer):
+        raise PinnedConnectError("TCP peer differs from the pinned IP before TLS")
     return context.wrap_socket(sock, server_hostname=plan.tls_server_name)
