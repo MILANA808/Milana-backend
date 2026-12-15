@@ -85,8 +85,8 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         raise HTTPException(403,"Task does not grant browser_actions permission")
     if async_playwright is None: raise HTTPException(503,"Playwright is not installed")
     async with _LOCK:
-        pw=await async_playwright().start(); browser=await pw.chromium.launch(headless=body.headless); context=await browser.new_context(); page=await context.new_page()
-        await page.route("**/*", _guard_browser_request)
+        pw=await async_playwright().start(); browser=await pw.chromium.launch(headless=body.headless); context=await browser.new_context(service_workers="block"); page=await context.new_page()
+        await context.route("**/*", _guard_browser_request)
         sid=secrets.token_urlsafe(32)
         _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id,"action_lock":asyncio.Lock()}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
