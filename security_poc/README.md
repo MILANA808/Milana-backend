@@ -17,7 +17,7 @@ The policy rejects an entire answer set if it is empty, malformed, contains any 
 - treats blank fields and explicit IANA `N/A` values as false; rejects unknown or malformed boolean values with a parse error;
 - accepts IANA boolean footnote suffixes such as `True [1]`;
 - supports a quoted CSV cell containing multiple comma-separated prefixes;
-- rejects blank or duplicate CSV headers, malformed prefixes, and conflicting duplicate records;
+- rejects blank or duplicate CSV headers, malformed CSV quoting, malformed prefixes, and conflicting duplicate records;
 - applies longest-prefix matching so a more-specific entry takes precedence over a parent prefix;
 - requires both `Destination` and `Globally Reachable` to be true for a matched registry entry to be allowed.
 
