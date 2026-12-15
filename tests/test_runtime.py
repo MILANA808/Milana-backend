@@ -18,6 +18,12 @@ def login_test_user(client, prefix="aksi-test"):
     return {"Authorization": "Bearer " + response.json()["token"]}
 
 
+def authenticated_user_id(headers):
+    from app import db_sqlite
+    token = headers["Authorization"].split(" ", 1)[1]
+    return db_sqlite.get_session_user(token)
+
+
 def wait_for_status(client, task_id, wanted, headers, timeout=5):
     deadline = time.time() + timeout
     last = None
@@ -65,7 +71,7 @@ def test_approval_token_is_single_use():
         response = client.post("/api/agent/tasks", json={"goal": "Проверить approval lifecycle", "permissions": {"internet": False}}, headers=owner)
         task_id = response.json()["task"]["id"]
         wait_for_status(client, task_id, {"NEEDS_PERMISSION"}, owner)
-        requested = client.post(f"/api/core/tasks/{task_id}/approval", json={"action": "browser.interact", "reason": "explicit test approval"}, headers=owner)
+        requested = client.post(f"/api/core/tasks/{task_id}/approval", json={"action": "browser.interact", "reason": "explicit test approval", "approver_id": authenticated_user_id(approver)}, headers=owner)
         assert requested.status_code == 200
         approval_id = requested.json()["approval"]["id"]
         granted = client.post(f"/api/core/tasks/{task_id}/approval/{approval_id}/grant", headers=approver)
@@ -87,7 +93,7 @@ def test_browser_approval_is_action_scoped_and_one_time():
         response = client.post("/api/agent/tasks", json={"goal": "Проверить browser approval", "permissions": {"internet": False}}, headers=owner)
         task_id = response.json()["task"]["id"]
         wait_for_status(client, task_id, {"NEEDS_PERMISSION"}, owner)
-        requested = client.post(f"/api/core/tasks/{task_id}/approval", json={"action": "browser.click", "reason": "test click"}, headers=owner)
+        requested = client.post(f"/api/core/tasks/{task_id}/approval", json={"action": "browser.click", "reason": "test click", "approver_id": authenticated_user_id(approver)}, headers=owner)
         approval_id = requested.json()["approval"]["id"]
         token = client.post(f"/api/core/tasks/{task_id}/approval/{approval_id}/grant", headers=approver).json()["token"]
         wrong_action = client.post(f"/api/agent/browser/sessions/not-real/click", json={"selector": "#x", "approval_token": token}, headers=owner)
@@ -115,7 +121,7 @@ def test_revoke_invalidates_token():
         response = client.post("/api/agent/tasks", json={"goal": "Проверить revoke", "permissions": {"internet": False}}, headers=owner)
         task_id = response.json()["task"]["id"]
         wait_for_status(client, task_id, {"NEEDS_PERMISSION"}, owner)
-        requested = client.post(f"/api/core/tasks/{task_id}/approval", json={"action": "browser.click"}, headers=owner)
+        requested = client.post(f"/api/core/tasks/{task_id}/approval", json={"action": "browser.click", "approver_id": authenticated_user_id(approver)}, headers=owner)
         approval_id = requested.json()["approval"]["id"]
         token = client.post(f"/api/core/tasks/{task_id}/approval/{approval_id}/grant", headers=approver).json()["token"]
         revoked = client.post(f"/api/core/tasks/{task_id}/approval/{approval_id}/revoke", headers=owner)
@@ -126,6 +132,20 @@ def test_revoke_invalidates_token():
             assert False, "revoked token was accepted"
         except Exception as exc:
             assert getattr(exc, "status_code", None) == 403
+
+
+def test_task_events_emit_real_sse_line_breaks():
+    task_store.init()
+    with TestClient(app) as client:
+        owner = login_test_user(client, "sse-owner")
+        created = client.post("/api/agent/tasks", json={"goal": "Проверить формат SSE", "permissions": {"internet": False}}, headers=owner)
+        assert created.status_code == 200
+        task_id = created.json()["task"]["id"]
+        wait_for_status(client, task_id, {"NEEDS_PERMISSION"}, owner)
+        response = client.get(f"/api/core/tasks/{task_id}/events", headers=owner)
+        assert response.status_code == 200
+        assert "event: state\\n" not in response.text
+        assert "event: state\n" in response.text
 
 
 def test_recovery_marks_interrupted_task():
