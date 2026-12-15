@@ -10,7 +10,7 @@ import pytest
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI
 from playwright.async_api import async_playwright
 
 import app.api.browser_agent as browser_agent
@@ -68,7 +68,7 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             "playwright-e2e-session": {
                 "page": page,
                 "task_id": "task-playwright-browser",
-                "owner_id": "owner",
+                "owner_id": owner_user["id"],
                 "action_lock": asyncio.Lock(),
             }
         })
