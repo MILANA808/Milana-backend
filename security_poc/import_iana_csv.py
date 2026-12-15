@@ -62,6 +62,8 @@ def normalize_iana_csv(raw: bytes, family: str) -> tuple[bytes, dict[str, Any]]:
     for row_number, row in enumerate(source_rows, start=2):
         if None in row:
             raise SourceCSVError(f"unexpected extra fields at source row {row_number}")
+        if any(row.get(column) is None for column in COLUMNS):
+            raise SourceCSVError(f"missing CSV field at source row {row_number}")
         block = (row.get("Address Block") or "").strip()
         if not block:
             raise SourceCSVError(f"blank Address Block at source row {row_number}")
