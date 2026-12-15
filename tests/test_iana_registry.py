@@ -8,8 +8,7 @@ FIXTURE = """Address Block,Name,Destination,Globally Reachable
 192.88.99.2/32,Special anycast,True,False
 198.51.100.0/24,Documentation,False,False
 8.8.8.0/24,Example public block,True,True
-192.0.0.170/32,;NAT64 discovery,False,False
-192.0.0.171/32,;NAT64 discovery,False,False
+"192.0.0.170/32, 192.0.0.171/32",NAT64 discovery,False,False
 """
 
 
@@ -41,11 +40,16 @@ class IanaRegistryTests(unittest.TestCase):
         self.assertEqual(result.reason, "not_listed")
 
     def test_multi_prefix_csv_cell_is_supported(self):
+        result = self.registry.evaluate("192.0.0.171")
+        self.assertEqual(result.network, "192.0.0.171/32")
+        self.assertFalse(result.allowed)
+
+    def test_boolean_footnote_is_parsed(self):
         csv_text = """Address Block,Destination,Globally Reachable
-192.0.0.170/32, 192.0.0.171/32,False,False
+8.8.8.0/24,True [1],True [2]
 """
         registry = IanaSpecialPurposeRegistry.from_csv(csv_text)
-        self.assertEqual(registry.evaluate("192.0.0.171").network, "192.0.0.171/32")
+        self.assertTrue(registry.evaluate("8.8.8.8").allowed)
 
     def test_missing_columns_fail_closed(self):
         with self.assertRaises(RegistryFormatError):
