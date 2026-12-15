@@ -62,13 +62,19 @@ async def _guard_browser_request(route, request) -> None:
 
 async def _session(session_id:str, user_id:str):
     session=_SESSIONS.get(session_id)
-    if not session or session.get("owner_id") != user_id:
+    if not session or session.get("closed") or session.get("owner_id") != user_id:
         raise HTTPException(404,"Browser session not found")
     task=load_task(session["task_id"])
     if not task:
         raise HTTPException(404,"Task not found")
     require_task_owner(task,user_id)
     return session
+
+
+def _assert_session_active(session_id: str, session: Dict[str, Any]) -> None:
+    """Reject requests that queued behind session closure using a stale reference."""
+    if session.get("closed") or _SESSIONS.get(session_id) is not session:
+        raise HTTPException(410, "Browser session is closed")
 @router.post("/sessions")
 async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require_user)):
     if not body.browser_actions: raise HTTPException(403,"browser_actions permission is required")
@@ -113,6 +119,7 @@ async def request_browser_approval(
     if body.action == "browser.type" and body.text is None:
         raise HTTPException(400, "Typing approval requires exact text")
     async with session["action_lock"]:
+        _assert_session_active(session_id, session)
         binding = _action_binding(
             session_id, session, body.action, body.selector, body.text, body.submit
         )
@@ -131,6 +138,7 @@ async def request_browser_approval(
 async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
     session = await _session(session_id, user_id)
     async with session["action_lock"]:
+        _assert_session_active(session_id, session)
         page: Page = session["page"]
         await page.goto(_safe_public_url(body.url), wait_until="domcontentloaded", timeout=30000)
         return {"ok": True, "url": page.url, "title": await page.title()}
@@ -138,6 +146,7 @@ async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(requi
 async def click(session_id:str,body:ClickRequest,user_id:str=Depends(require_user)):
     session = await _session(session_id, user_id)
     async with session["action_lock"]:
+        _assert_session_active(session_id, session)
         binding = _action_binding(session_id, session, "browser.click", body.selector)
         await consume_approval(
             session["task_id"], body.approval_token, "browser.click", binding=binding
@@ -149,6 +158,7 @@ async def click(session_id:str,body:ClickRequest,user_id:str=Depends(require_use
 async def type_text(session_id:str,body:TypeRequest,user_id:str=Depends(require_user)):
     session = await _session(session_id, user_id)
     async with session["action_lock"]:
+        _assert_session_active(session_id, session)
         binding = _action_binding(
             session_id, session, "browser.type", body.selector, body.text, body.submit
         )
@@ -162,16 +172,35 @@ async def type_text(session_id:str,body:TypeRequest,user_id:str=Depends(require_
         return {"ok": True, "url": page.url, "title": await page.title()}
 @router.get("/sessions/{session_id}/read")
 async def read_page(session_id:str,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); page:Page=session["page"]; text=await page.locator("body").inner_text(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title(),"text":text[:30000]}
+    session = await _session(session_id, user_id)
+    async with session["action_lock"]:
+        _assert_session_active(session_id, session)
+        page: Page = session["page"]
+        text = await page.locator("body").inner_text(timeout=15000)
+        return {"ok": True, "url": page.url, "title": await page.title(), "text": text[:30000]}
+
+
 @router.get("/sessions/{session_id}/screenshot")
 async def screenshot(session_id:str,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); page:Page=session["page"]; data=await page.screenshot(type="png"); import base64; return {"ok":True,"url":page.url,"png_base64":base64.b64encode(data).decode("ascii")}
+    session = await _session(session_id, user_id)
+    async with session["action_lock"]:
+        _assert_session_active(session_id, session)
+        page: Page = session["page"]
+        data = await page.screenshot(type="png")
+        import base64
+        return {"ok": True, "url": page.url, "png_base64": base64.b64encode(data).decode("ascii")}
+
+
 @router.delete("/sessions/{session_id}")
 async def close_browser_session(session_id:str,user_id:str=Depends(require_user)):
     session = await _session(session_id, user_id)
     async with session["action_lock"]:
-        await session["context"].close()
-        await session["browser"].close()
-        await session["pw"].stop()
-        _SESSIONS.pop(session_id, None)
+        _assert_session_active(session_id, session)
+        session["closed"] = True
+        try:
+            await session["context"].close()
+            await session["browser"].close()
+            await session["pw"].stop()
+        finally:
+            _SESSIONS.pop(session_id, None)
     return {"ok": True, "status": "CLOSED"}
