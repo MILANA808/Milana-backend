@@ -75,6 +75,31 @@ class PinnedEgressContractTests(unittest.TestCase):
         )
         self.assertEqual(plan.tls_server_name, "")
 
+    def test_invalid_dns_hostnames_are_rejected(self):
+        for hostname in (
+            "", "example..com", "-example.com", "example-.com",
+            "example.com/path", "user@example.com", "localhost",
+            "127.0.0.1", "2001:4860:4860::8888", "a" * 64 + ".com",
+        ):
+            with self.subTest(hostname=hostname):
+                with self.assertRaises(EgressPlanRejected):
+                    build_pinned_connection_plan(
+                        hostname, 443, ["8.8.8.8"], iana_registry=REGISTRY
+                    )
+
+    def test_unicode_hostname_is_normalized_to_idna_ascii(self):
+        plan = build_pinned_connection_plan(
+            "пример.рф", 443, ["8.8.8.8"], iana_registry=REGISTRY
+        )
+        self.assertEqual(plan.hostname, "xn--e1afmkfd.xn--p1ai")
+        self.assertEqual(plan.tls_server_name, "xn--e1afmkfd.xn--p1ai")
+
+    def test_peer_audit_normalizes_ipv4_mapped_ipv6(self):
+        plan = build_pinned_connection_plan(
+            "example.com", 443, ["8.8.8.8"], iana_registry=REGISTRY
+        )
+        self.assertTrue(connected_peer_matches_plan(plan, "::ffff:8.8.8.8"))
+
 
 if __name__ == "__main__":
     unittest.main()
