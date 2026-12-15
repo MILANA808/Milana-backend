@@ -6,20 +6,30 @@ import app.approval as approval
 import app.api.core as core
 
 
-def test_requester_cannot_grant_own_approval(monkeypatch):
+def test_only_assigned_second_party_can_grant(monkeypatch):
     task = {"id": "task-1", "approvals": []}
     monkeypatch.setattr(approval, "_task", lambda _task_id: task)
     monkeypatch.setattr(approval, "persist_task", lambda _task: None)
 
     request = asyncio.run(approval.request_approval(
-        "task-1", "browser.click", "test action", requester_id="user-a"
+        "task-1",
+        "browser.click",
+        "test action",
+        requester_id="user-a",
+        assigned_approver_id="user-b",
     ))
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(HTTPException) as requester_error:
         asyncio.run(approval.grant_approval(
             "task-1", request["id"], approver_id="user-a"
         ))
-    assert exc.value.status_code == 403
+    assert requester_error.value.status_code == 403
+
+    with pytest.raises(HTTPException) as unrelated_user_error:
+        asyncio.run(approval.grant_approval(
+            "task-1", request["id"], approver_id="user-c"
+        ))
+    assert unrelated_user_error.value.status_code == 403
 
     token = asyncio.run(approval.grant_approval(
         "task-1", request["id"], approver_id="user-b"
@@ -28,39 +38,35 @@ def test_requester_cannot_grant_own_approval(monkeypatch):
     assert task["approvals"][0]["approver_id"] == "user-b"
 
 
-def test_api_grant_rejects_non_owner_before_granting(monkeypatch):
-    task = {"id": "task-1", "owner_id": "owner-a"}
-    called = []
-
-    monkeypatch.setattr(core, "require_user", lambda _authorization: "user-b")
-    monkeypatch.setattr(core, "load_task", lambda _task_id: task)
-
-    async def forbidden_grant(*_args, **_kwargs):
-        called.append(True)
-        return "must-not-be-issued"
-
-    monkeypatch.setattr(core, "grant_token", forbidden_grant)
+def test_approval_request_requires_distinct_requester_and_approver(monkeypatch):
+    task = {"id": "task-1", "approvals": []}
+    monkeypatch.setattr(approval, "_task", lambda _task_id: task)
+    monkeypatch.setattr(approval, "persist_task", lambda _task: None)
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(core.grant_approval("task-1", "approval-1", "Bearer test"))
+        asyncio.run(approval.request_approval(
+            "task-1",
+            "browser.click",
+            requester_id="user-a",
+            assigned_approver_id="user-a",
+        ))
+    assert exc.value.status_code == 400
+    assert task["approvals"] == []
 
-    assert exc.value.status_code == 404
-    assert called == []
 
-
-def test_api_grant_allows_task_owner_to_reach_approval_service(monkeypatch):
-    task = {"id": "task-1", "owner_id": "user-a"}
-    monkeypatch.setattr(core, "require_user", lambda _authorization: "user-a")
-    monkeypatch.setattr(core, "load_task", lambda _task_id: task)
+def test_api_grant_uses_authenticated_identity_as_approver(monkeypatch):
+    called = []
+    monkeypatch.setattr(core, "require_user", lambda _authorization: "user-b")
 
     async def issue_token(task_id, approval_id, approver_id):
-        assert (task_id, approval_id, approver_id) == ("task-1", "approval-1", "user-a")
+        called.append((task_id, approval_id, approver_id))
         return "issued-token"
 
     monkeypatch.setattr(core, "grant_token", issue_token)
 
     result = asyncio.run(core.grant_approval("task-1", "approval-1", "Bearer test"))
 
+    assert called == [("task-1", "approval-1", "user-b")]
     assert result == {
         "ok": True,
         "approval_id": "approval-1",
