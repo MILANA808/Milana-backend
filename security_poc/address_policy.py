@@ -63,7 +63,10 @@ def evaluate_answer_set(
     Destination and Globally Reachable true. Unlisted addresses are not
     implicitly approved by IANA; they rely only on the base is_global policy.
     """
-    if not isinstance(iana_registry, IanaSpecialPurposeRegistry):
+    if (
+        not isinstance(iana_registry, IanaSpecialPurposeRegistry)
+        or not iana_registry.entries
+    ):
         return Decision(False, "iana_registry_required", ())
 
     try:
