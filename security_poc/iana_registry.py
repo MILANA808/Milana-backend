@@ -94,6 +94,36 @@ class IanaSpecialPurposeRegistry:
         ))
         return cls(ordered)
 
+    @classmethod
+    def from_csv_snapshots(cls, *contents: str) -> "IanaSpecialPurposeRegistry":
+        """Combine separately sourced IPv4 and IPv6 registry CSV snapshots."""
+        if not contents:
+            raise RegistryFormatError("no registry snapshots supplied")
+        combined: dict[tuple[int, int, int], RegistryEntry] = {}
+        for content in contents:
+            parsed = cls.from_csv(content)
+            for entry in parsed.entries:
+                key = (
+                    entry.network.version,
+                    int(entry.network.network_address),
+                    entry.network.prefixlen,
+                )
+                previous = combined.get(key)
+                if previous is not None and previous != entry:
+                    raise RegistryFormatError(
+                        f"conflicting duplicate prefix across snapshots: {entry.network}"
+                    )
+                combined[key] = entry
+        ordered = tuple(sorted(
+            combined.values(),
+            key=lambda entry: (
+                entry.network.version,
+                int(entry.network.network_address),
+                entry.network.prefixlen,
+            ),
+        ))
+        return cls(ordered)
+
     def evaluate(self, address: str | IPAddress) -> IanaDecision:
         if isinstance(address, str):
             try:
