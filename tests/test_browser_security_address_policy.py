@@ -62,6 +62,16 @@ class AddressPolicyTests(unittest.TestCase):
         self.assertTrue(result.allowed)
         self.assertEqual(result.normalized_addresses, ("8.8.8.8",))
 
+    def test_iana_non_global_ipv4_override_is_rejected(self):
+        result = evaluate_answer_set(["192.88.99.2"])
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "iana_non_global_special_range")
+
+    def test_iana_non_global_ipv6_override_is_rejected(self):
+        result = evaluate_answer_set(["5f00::1"])
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "iana_non_global_special_range")
+
 
 if __name__ == "__main__":
     unittest.main()
