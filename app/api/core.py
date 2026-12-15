@@ -18,9 +18,13 @@ class TaskBackupBody(BaseModel):
 
 
 class ApprovalRequest(BaseModel):
-    action:str=Field(min_length=1,max_length=100); reason:str=Field(default="",max_length=1000)
+    action: str = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=1000)
+    approver_id: str = Field(min_length=1, max_length=128)
+
 class ApprovalUse(BaseModel):
-    token:str=Field(min_length=16,max_length=200)
+    token: str = Field(min_length=16, max_length=200)
+
 @router.get("/runtime")
 async def runtime():
     worker="unknown"
@@ -29,6 +33,7 @@ async def runtime():
         worker="running" if WORKER_TASK and not WORKER_TASK.done() else "stopped"
     except Exception: pass
     return {"ok":True,"name":"AKSI Core","protocol":"AKSI-VAI/1","architecture":["identity","memory","model","tools","policy","evidence","decision","receipt"],"task_states":["CREATED","PLANNING","RESEARCHING","ANALYZING","VERIFYING","COMPLETED","FAILED","STOPPED","NEEDS_PERMISSION","RECOVERABLE"],"external_actions":"approval_required","chain_of_thought":"not_exposed","worker":worker,"timestamp":now()}
+
 @router.get("/diagnostics/modules")
 async def diagnostics_modules():
     result={}
@@ -37,6 +42,7 @@ async def diagnostics_modules():
             module=importlib.import_module(name); result[name]={"ok":True,"router":hasattr(module,"router")}
         except Exception as exc: result[name]={"ok":False,"error_type":type(exc).__name__,"error":str(exc)[:500]}
     return {"ok":all(item["ok"] for item in result.values()),"modules":result}
+
 @router.get("/tasks/backup/export")
 async def export_task_backup(authorization: str | None = Header(None)):
     """Export task records for the authenticated user only."""
@@ -46,7 +52,6 @@ async def export_task_backup(authorization: str | None = Header(None)):
     if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 8_000_000:
         raise HTTPException(status_code=413, detail="Task backup exceeds the 8 MB export limit")
     return payload
-
 
 @router.post("/tasks/backup/restore")
 async def restore_task_backup(body: TaskBackupBody, authorization: str | None = Header(None)):
@@ -61,7 +66,6 @@ async def restore_task_backup(body: TaskBackupBody, authorization: str | None = 
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, **result, "execution": "restored tasks are not automatically re-run"}
-
 
 @router.get("/tasks/{task_id}/events")
 async def events(task_id:str, authorization: str | None = Header(None)):
@@ -80,20 +84,26 @@ async def events(task_id:str, authorization: str | None = Header(None)):
                 yield f"event: state\\ndata: {json.dumps({'status':task.get('status')},ensure_ascii=False)}\\n\\n"; return
             yield ": keepalive\\n\\n"; idle+=1; await asyncio.sleep(1)
     return StreamingResponse(stream(),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
+
 @router.post("/tasks/{task_id}/approval")
 async def request_approval(task_id:str,body:ApprovalRequest, authorization: str | None = Header(None)):
     user_id = require_user(authorization)
     task = load_task(task_id)
     require_task_owner(task, user_id)
-    approval=await create_approval(task_id,body.action,body.reason, requester_id=user_id)
+    approval=await create_approval(
+        task_id, body.action, body.reason,
+        requester_id=user_id, assigned_approver_id=body.approver_id,
+    )
     return {"ok":True,"approval":approval}
+
 @router.post("/tasks/{task_id}/approval/{approval_id}/grant")
 async def grant_approval(task_id:str,approval_id:str, authorization: str | None = Header(None)):
+    # The designated second-party approver is authorized by the approval record,
+    # not by task ownership. The service fails closed for legacy/unassigned records.
     user_id = require_user(authorization)
-    task = load_task(task_id)
-    require_task_owner(task, user_id)
     token=await grant_token(task_id,approval_id, approver_id=user_id)
     return {"ok":True,"approval_id":approval_id,"status":"GRANTED","token":token}
+
 @router.post("/tasks/{task_id}/approval/{approval_id}/revoke")
 async def revoke_approval(task_id:str,approval_id:str, authorization: str | None = Header(None)):
     user_id = require_user(authorization)
@@ -101,12 +111,14 @@ async def revoke_approval(task_id:str,approval_id:str, authorization: str | None
     require_task_owner(task, user_id)
     await revoke_token(task_id,approval_id)
     return {"ok":True,"approval_id":approval_id,"status":"REVOKED"}
+
 @router.get("/tasks/{task_id}/approvals")
 async def approvals(task_id:str, authorization: str | None = Header(None)):
     user_id = require_user(authorization)
     task = load_task(task_id)
     require_task_owner(task, user_id)
     return {"ok":True,"approvals":public_approvals(task_id)}
+
 @router.post("/tasks/{task_id}/approval/consume")
 async def consume_approval_route(task_id:str,body:ApprovalUse, authorization: str | None = Header(None)):
     user_id = require_user(authorization)
