@@ -1,0 +1,149 @@
+import asyncio
+
+import pytest
+from fastapi import HTTPException
+
+import app.approval as approval
+import app.api.browser_agent as browser_agent
+import app.task_store as task_store
+
+
+class FakePage:
+    def __init__(self):
+        self.url = "https://example.com/checkout"
+        self.clicked = []
+        self.filled = []
+        self.pressed = []
+
+    def locator(self, selector):
+        page = self
+        class Locator:
+            @property
+            def first(self):
+                return self
+            async def click(self, timeout):
+                page.clicked.append((selector, timeout))
+            async def fill(self, value, timeout):
+                page.filled.append((selector, value, timeout))
+            async def press(self, key):
+                page.pressed.append((selector, key))
+        return Locator()
+
+    async def title(self):
+        return "Checkout"
+
+
+def seed(monkeypatch, tmp_path):
+    monkeypatch.setattr(task_store, "DB_PATH", tmp_path / "browser.sqlite3")
+    task_store.init()
+    task_store.save({
+        "id": "task-browser",
+        "owner_id": "owner",
+        "created_at": "2026-12-16T00:00:00+00:00",
+        "updated_at": "2026-12-16T00:00:00+00:00",
+        "status": "RUNNING",
+        "permissions": {"browser_actions": True},
+        "approvals": [],
+    })
+    page = FakePage()
+    monkeypatch.setattr(browser_agent, "_SESSIONS", {
+        "session-1": {
+            "page": page,
+            "task_id": "task-browser",
+            "owner_id": "owner",
+        }
+    })
+    return page
+
+
+def test_click_approval_is_bound_to_session_url_and_selector(monkeypatch, tmp_path):
+    page = seed(monkeypatch, tmp_path)
+    request = asyncio.run(browser_agent.request_browser_approval(
+        "session-1",
+        browser_agent.BrowserApprovalRequest(
+            action="browser.click", selector="#pay", approver_id="reviewer"
+        ),
+        user_id="owner",
+    ))
+    token = asyncio.run(approval.grant_approval(
+        "task-browser", request["approval"]["id"], approver_id="reviewer"
+    ))
+
+    with pytest.raises(HTTPException) as wrong_selector:
+        asyncio.run(browser_agent.click(
+            "session-1",
+            browser_agent.ClickRequest(selector="#delete", approval_token=token),
+            user_id="owner",
+        ))
+    assert wrong_selector.value.status_code == 403
+    assert page.clicked == []
+
+    result = asyncio.run(browser_agent.click(
+        "session-1",
+        browser_agent.ClickRequest(selector="#pay", approval_token=token),
+        user_id="owner",
+    ))
+    assert result["ok"] is True
+    assert page.clicked and page.clicked[0][0] == "#pay"
+
+
+def test_click_approval_is_invalidated_by_navigation(monkeypatch, tmp_path):
+    page = seed(monkeypatch, tmp_path)
+    request = asyncio.run(browser_agent.request_browser_approval(
+        "session-1",
+        browser_agent.BrowserApprovalRequest(
+            action="browser.click", selector="#pay", approver_id="reviewer"
+        ),
+        user_id="owner",
+    ))
+    token = asyncio.run(approval.grant_approval(
+        "task-browser", request["approval"]["id"], approver_id="reviewer"
+    ))
+    page.url = "https://example.com/another-page"
+
+    with pytest.raises(HTTPException) as changed_page:
+        asyncio.run(browser_agent.click(
+            "session-1",
+            browser_agent.ClickRequest(selector="#pay", approval_token=token),
+            user_id="owner",
+        ))
+    assert changed_page.value.status_code == 403
+    assert page.clicked == []
+
+
+def test_type_approval_binds_exact_text_and_submit_flag(monkeypatch, tmp_path):
+    page = seed(monkeypatch, tmp_path)
+    request = asyncio.run(browser_agent.request_browser_approval(
+        "session-1",
+        browser_agent.BrowserApprovalRequest(
+            action="browser.type", selector="#amount", text="10", submit=False,
+            approver_id="reviewer",
+        ),
+        user_id="owner",
+    ))
+    token = asyncio.run(approval.grant_approval(
+        "task-browser", request["approval"]["id"], approver_id="reviewer"
+    ))
+
+    with pytest.raises(HTTPException) as changed_text:
+        asyncio.run(browser_agent.type_text(
+            "session-1",
+            browser_agent.TypeRequest(
+                selector="#amount", text="100000", submit=True, approval_token=token
+            ),
+            user_id="owner",
+        ))
+    assert changed_text.value.status_code == 403
+    assert page.filled == []
+    assert page.pressed == []
+
+    result = asyncio.run(browser_agent.type_text(
+        "session-1",
+        browser_agent.TypeRequest(
+            selector="#amount", text="10", submit=False, approval_token=token
+        ),
+        user_id="owner",
+    ))
+    assert result["ok"] is True
+    assert page.filled[0][1] == "10"
+    assert page.pressed == []

@@ -14,15 +14,31 @@ try:
 except ImportError:
     Page=Any; async_playwright=None
 from app.task_store import get as load_task
-from app.approval import consume_approval
+from app.approval import consume_approval, request_approval as create_approval
 from app.api.route_auth import require_user, require_task_owner
 router=APIRouter(prefix="/api/agent/browser",tags=["AKSI Browser"])
 _SESSIONS:Dict[str,Dict[str,Any]]={}; _LOCK=asyncio.Lock()
 class BrowserCreate(BaseModel):
     browser_actions:bool=False; headless:bool=True; task_id:str=Field(min_length=1,max_length=200)
 class NavigateRequest(BaseModel): url:str=Field(min_length=8,max_length=4096)
-class ClickRequest(BaseModel): selector:str=Field(min_length=1,max_length=1000); approval_token:str=Field(min_length=16,max_length=200)
-class TypeRequest(BaseModel): selector:str=Field(min_length=1,max_length=1000); text:str=Field(max_length=10000); submit:bool=False; approval_token:str=Field(min_length=16,max_length=200)
+class ClickRequest(BaseModel):
+    selector: str = Field(min_length=1, max_length=1000)
+    approval_token: str = Field(min_length=16, max_length=200)
+
+
+class TypeRequest(BaseModel):
+    selector: str = Field(min_length=1, max_length=1000)
+    text: str = Field(max_length=10000)
+    submit: bool = False
+    approval_token: str = Field(min_length=16, max_length=200)
+
+
+class BrowserApprovalRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=32)
+    selector: str = Field(min_length=1, max_length=1000)
+    approver_id: str = Field(min_length=1, max_length=128)
+    text: str | None = Field(default=None, max_length=10000)
+    submit: bool = False
 def _safe_public_url(url:str)->str:
     parsed=urlparse(url)
     if parsed.scheme not in {"http","https"} or not parsed.hostname or parsed.username or parsed.password: raise HTTPException(400,"Only public http(s) URLs without embedded credentials are allowed")
@@ -69,14 +85,56 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
 @router.post("/sessions/{session_id}/navigate")
+def _action_binding(session_id: str, session: Dict[str, Any], action: str,
+                    selector: str, text: str | None = None, submit: bool = False) -> Dict[str, Any]:
+    """Bind consent to one task, browser session, page URL and exact UI payload."""
+    return {
+        "version": 1,
+        "task_id": session["task_id"],
+        "session_id": session_id,
+        "page_url": session["page"].url,
+        "action": action,
+        "selector": selector,
+        "text": text if action == "browser.type" else None,
+        "submit": bool(submit) if action == "browser.type" else False,
+    }
+
+
+@router.post("/sessions/{session_id}/approval")
+async def request_browser_approval(
+    session_id: str,
+    body: BrowserApprovalRequest,
+    user_id: str = Depends(require_user),
+):
+    session = await _session(session_id, user_id)
+    if body.action not in {"browser.click", "browser.type"}:
+        raise HTTPException(400, "Unsupported browser action")
+    if body.action == "browser.click" and (body.text is not None or body.submit):
+        raise HTTPException(400, "Click approval cannot include typing parameters")
+    if body.action == "browser.type" and body.text is None:
+        raise HTTPException(400, "Typing approval requires exact text")
+    binding = _action_binding(
+        session_id, session, body.action, body.selector, body.text, body.submit
+    )
+    approval = await create_approval(
+        session["task_id"],
+        body.action,
+        "Browser action with exact target and payload",
+        requester_id=user_id,
+        assigned_approver_id=body.approver_id,
+        binding=binding,
+    )
+    return {"ok": True, "approval": approval}
+
+
 async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
     session=await _session(session_id,user_id); page:Page=session["page"]; await page.goto(_safe_public_url(body.url),wait_until="domcontentloaded",timeout=30000); return {"ok":True,"url":page.url,"title":await page.title()}
 @router.post("/sessions/{session_id}/click")
 async def click(session_id:str,body:ClickRequest,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); await consume_approval(session["task_id"],body.approval_token,"browser.click"); page:Page=session["page"]; await page.locator(body.selector).first.click(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title()}
+    session=await _session(session_id,user_id); await consume_approval(session["task_id"], body.approval_token, "browser.click", binding=_action_binding(session_id, session, "browser.click", body.selector)); page:Page=session["page"]; await page.locator(body.selector).first.click(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title()}
 @router.post("/sessions/{session_id}/type")
 async def type_text(session_id:str,body:TypeRequest,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); await consume_approval(session["task_id"],body.approval_token,"browser.type"); page:Page=session["page"]; await page.locator(body.selector).first.fill(body.text,timeout=15000)
+    session=await _session(session_id,user_id); await consume_approval(session["task_id"], body.approval_token, "browser.type", binding=_action_binding(session_id, session, "browser.type", body.selector, body.text, body.submit)); page:Page=session["page"]; await page.locator(body.selector).first.fill(body.text,timeout=15000)
     if body.submit: await page.locator(body.selector).first.press("Enter")
     return {"ok":True,"url":page.url,"title":await page.title()}
 @router.get("/sessions/{session_id}/read")

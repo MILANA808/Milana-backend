@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, TypeVar
@@ -25,6 +26,16 @@ def now() -> str:
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def binding_hash(binding: Dict[str, Any] | None) -> str | None:
+    """Hash the exact approved action parameters using deterministic JSON."""
+    if binding is None:
+        return None
+    encoded = json.dumps(
+        binding, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _task(task_id: str) -> Dict[str, Any]:
@@ -47,6 +58,7 @@ async def request_approval(
     reason: str = "",
     requester_id: str | None = None,
     assigned_approver_id: str | None = None,
+    binding: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     if not requester_id or not assigned_approver_id:
         raise HTTPException(400, "Requester and assigned approver are required")
@@ -61,6 +73,7 @@ async def request_approval(
             "status": "PENDING",
             "requested_by": requester_id,
             "assigned_approver_id": assigned_approver_id,
+            "binding_hash": binding_hash(binding),
             "created_at": now(),
         }
         task.setdefault("approvals", []).append(approval)
@@ -129,6 +142,7 @@ async def consume_approval(
     task_id: str,
     token: str,
     action: str = "*",
+    binding: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Atomically consume one token for its task and, when specified, exact action."""
     digest = token_hash(token)
@@ -139,6 +153,7 @@ async def consume_approval(
                 approval.get("token_hash") == digest
                 and approval.get("status") == "GRANTED"
                 and (action == "*" or approval.get("action") == action)
+                and approval.get("binding_hash") == binding_hash(binding)
             )
             if matches:
                 approval.update(
