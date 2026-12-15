@@ -209,3 +209,57 @@ def test_queued_click_is_rejected_if_session_closes_first(monkeypatch, tmp_path)
         assert persisted["approvals"][0]["status"] == "GRANTED"
 
     asyncio.run(scenario())
+
+
+def test_browser_session_blocks_service_workers_and_routes_context(monkeypatch, tmp_path):
+    seed(monkeypatch, tmp_path)
+    observed = {}
+
+    class FakeContext:
+        async def new_page(self):
+            return FakePage()
+
+        async def route(self, pattern, handler):
+            observed["route"] = (pattern, handler)
+
+        async def close(self):
+            return None
+
+    class FakeBrowser:
+        async def new_context(self, **kwargs):
+            observed["context_options"] = kwargs
+            observed["context"] = FakeContext()
+            return observed["context"]
+
+        async def close(self):
+            return None
+
+    class FakeChromium:
+        async def launch(self, headless):
+            observed["headless"] = headless
+            return FakeBrowser()
+
+    class FakePlaywright:
+        chromium = FakeChromium()
+
+        async def stop(self):
+            return None
+
+    class FakeManager:
+        async def start(self):
+            return FakePlaywright()
+
+    monkeypatch.setattr(browser_agent, "async_playwright", lambda: FakeManager())
+
+    result = asyncio.run(browser_agent.create_browser_session(
+        browser_agent.BrowserCreate(
+            browser_actions=True, headless=True, task_id="task-browser"
+        ),
+        user_id="owner",
+    ))
+
+    assert result["ok"] is True
+    assert observed["context_options"] == {"service_workers": "block"}
+    assert observed["route"][0] == "**/*"
+    assert observed["route"][1] is browser_agent._guard_browser_request
+    browser_agent._SESSIONS.pop(result["session_id"], None)
