@@ -16,7 +16,7 @@ IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 _REQUIRED_COLUMNS = {"Address Block", "Destination", "Globally Reachable"}
-_BOOL = re.compile(r"^(true|false)(?:\\s*\\[\\d+\\])?$", re.IGNORECASE)
+_BOOL = re.compile(r"^(true|false)(?:\s*\[\d+\])?$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,6 @@ class IanaSpecialPurposeRegistry:
         for row_number, row in enumerate(reader, start=2):
             block = (row.get("Address Block") or "").strip()
             if not block:
-                # Blank rows are not valid registry records; fail closed.
                 raise RegistryFormatError(f"missing Address Block at row {row_number}")
             destination = _registry_bool(row.get("Destination"))
             globally_reachable = _registry_bool(row.get("Globally Reachable"))
