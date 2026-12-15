@@ -21,7 +21,7 @@ The policy rejects an entire answer set if it is empty, malformed, contains any 
 - applies longest-prefix matching so a more-specific entry takes precedence over a parent prefix;
 - requires both `Destination` and `Globally Reachable` to be true for a matched registry entry to be allowed.
 
-Integration: `evaluate_answer_set(..., iana_registry=registry)` requires a non-empty parsed registry object; a missing, invalid, or empty registry fails closed. If a longest-prefix IANA record matches, both Destination and Globally Reachable must be true or the address is rejected. An unlisted address is not approved by IANA; it falls back to the base Python `is_global` policy for ordinary global-unicast space. The two conservative compatibility-deny ranges remain active even when a registry is supplied. The caller must provide a complete, dated, integrity-checked registry snapshot; the repository still does not vendor official CSV snapshots. Tests use synthetic fixtures and do not establish completeness or freshness of any real snapshot.
+Integration: `evaluate_answer_set(..., iana_registry=registry)` requires a non-empty parsed registry object; a missing, invalid, or empty registry fails closed. If a longest-prefix IANA record matches, both Destination and Globally Reachable must be true or the address is rejected. An unlisted address is not approved by IANA; it falls back to the base Python `is_global` policy for ordinary global-unicast space. The two conservative compatibility-deny ranges remain active even when a registry is supplied. The caller must provide a complete, dated, integrity-checked registry snapshot. The repository now includes normalized extracts of the complete public IANA HTML tables, with a manifest recording source URLs, IANA update dates, row counts, normalization, and SHA-256 digests. These are repository-generated CSV files, not byte-for-byte copies of IANA's downloadable CSV files. Tests cover both synthetic fixtures and the normalized table extracts; this does not establish that the source is currently fresh or that the extraction process is independently verified.
 
 ## Source and compatibility policy
 
@@ -36,9 +36,9 @@ A local check on Python 3.13.5 found two conservative-override cases where `is_g
 - `192.88.99.0/24` (deprecated 6to4 relay anycast; the IANA entry for `192.88.99.2/32` has Globally Reachable=False).
 - `5f00::/16` (Segment Routing / SRv6 SIDs; Globally Reachable=False).
 
-Both prefixes are therefore explicitly denied by this PoC, even when the runtime reports `is_global=True`. The IPv4 override denies the whole /24, not just the listed /32; the IPv6 override denies the whole /16. This is intentionally conservative and may reject addresses that might have exceptional use.
+Both prefixes are therefore rejected by the integrated registry policy even when the runtime reports `is_global=True`. The IPv4 compatibility override denies the whole /24, not just the listed /32; the IPv6 compatibility override denies the whole /16. This is intentionally conservative and may reject addresses that might have exceptional use.
 
-The two overrides are **not a complete vendored copy of the IANA registries**. The next step is to obtain dated official CSV snapshots, record their retrieval date and SHA-256 digests, add them as data with source attribution, and test the parser against the complete snapshots. Until that is done, this code remains a test harness: synthetic fixtures do not establish that a supplied registry is complete, authentic, or current.
+The two overrides are **not a complete copy of the IANA registries**. The normalized extracts in `security_poc/data/` are derived from the official IANA HTML tables, whose update dates and source URLs are recorded in `iana-registry-manifest.json`. The manifest hashes the exact normalized CSV files in this repository; it does not claim to hash IANA's original CSV or XML bytes. Review the extraction against the source tables before relying on these files. The next step is an independently reproducible extraction and CI check of the manifest digests.
 
 ## Run
 
