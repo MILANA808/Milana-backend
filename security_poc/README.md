@@ -6,9 +6,9 @@ Status: experimental, offline-only policy test harness. This is **not** a produc
 
 This PoC evaluates already-resolved IP address sets supplied by deterministic test fixtures. It performs no DNS queries, socket operations, HTTP requests, scans, or probes. It tests one narrow property:
 
-> A destination set is rejected unless every supplied address is globally reachable according to the pinned Python `ipaddress` policy and none belongs to an operator-supplied deny network.
+> A destination set is rejected unless every supplied address is globally reachable according to the pinned Python `ipaddress` policy, is outside the explicit IANA compatibility-deny ranges, and is outside operator-supplied deny networks.
 
-The policy rejects an entire answer set if it is empty, malformed, contains any non-global address, or contains an address in an explicitly configured deployment-specific deny range. IPv4-mapped IPv6 addresses are normalized to their embedded IPv4 address before evaluation. Scoped IPv6 literals are rejected.
+The policy rejects an entire answer set if it is empty, malformed, contains any non-global address, or contains an address in an explicitly denied range. IPv4-mapped IPv6 addresses are normalized to their embedded IPv4 address before evaluation. Scoped IPv6 literals are rejected.
 
 ## Source and compatibility policy
 
@@ -19,7 +19,13 @@ The policy rejects an entire answer set if it is empty, malformed, contains any 
   - https://www.iana.org/assignments/iana-ipv6-special-registry
 - Python docs: https://docs.python.org/3/library/ipaddress.html
 
-The Python runtime version must be pinned in any later executable deployment. A future release should vendor dated IANA CSV snapshots, verify their hashes, and compare runtime classification against them before relying on this helper in a security boundary.
+A local check on Python 3.13.5 found two conservative-override cases where `is_global` returned true while the IANA registry marks the corresponding special-purpose range as not globally reachable:
+- `192.88.99.0/24` (deprecated 6to4 relay anycast; the IANA entry for `192.88.99.2/32` has Globally Reachable=False).
+- `5f00::/16` (Segment Routing / SRv6 SIDs; Globally Reachable=False).
+
+Both prefixes are therefore explicitly denied by this PoC, even when the runtime reports `is_global=True`. The IPv4 override denies the whole /24, not just the listed /32; the IPv6 override denies the whole /16. This is intentionally conservative and may reject addresses that might have exceptional use.
+
+These two overrides are **not a complete vendored copy of the IANA registries**. The Python runtime version must be pinned in any later executable deployment. A future release should vendor dated IANA CSV snapshots, verify their hashes, parse all registry rows with longest-prefix semantics, and compare runtime classification against them before relying on this helper in a security boundary.
 
 ## Run
 
