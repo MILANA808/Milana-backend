@@ -40,12 +40,17 @@ def normalize_iana_csv(raw: bytes, family: str) -> tuple[bytes, dict[str, Any]]:
     except UnicodeDecodeError as exc:
         raise SourceCSVError("source CSV must be UTF-8") from exc
 
-    reader = csv.DictReader(io.StringIO(source_text, newline=""), strict=True)
-    if reader.fieldnames is None:
+    try:
+        reader = csv.DictReader(io.StringIO(source_text, newline=""), strict=True)
+        fieldnames = reader.fieldnames
+        source_rows = list(reader)
+    except csv.Error as exc:
+        raise SourceCSVError(f"malformed source CSV: {exc}") from exc
+    if fieldnames is None:
         raise SourceCSVError("source CSV has no header")
-    if len(reader.fieldnames) != len(set(reader.fieldnames)):
+    if len(fieldnames) != len(set(fieldnames)):
         raise SourceCSVError("source CSV contains duplicate column names")
-    missing = set(COLUMNS) - set(reader.fieldnames)
+    missing = set(COLUMNS) - set(fieldnames)
     if missing:
         raise SourceCSVError(f"source CSV missing required columns: {sorted(missing)}")
 
@@ -54,7 +59,7 @@ def normalize_iana_csv(raw: bytes, family: str) -> tuple[bytes, dict[str, Any]]:
     writer.writerow(COLUMNS)
     rows = 0
     expected_version = REGISTRIES[family][1]
-    for row_number, row in enumerate(reader, start=2):
+    for row_number, row in enumerate(source_rows, start=2):
         if None in row:
             raise SourceCSVError(f"unexpected extra fields at source row {row_number}")
         block = (row.get("Address Block") or "").strip()
@@ -89,7 +94,11 @@ def normalize_iana_csv(raw: bytes, family: str) -> tuple[bytes, dict[str, Any]]:
 
 def import_snapshots(ipv4_path: Path, ipv6_path: Path, output_dir: Path, check: bool = False) -> dict[str, Any]:
     inputs = {"ipv4": ipv4_path, "ipv6": ipv6_path}
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if check:
+        if not output_dir.is_dir():
+            raise SourceCSVError(f"check output directory does not exist: {output_dir}")
+    else:
+        output_dir.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {
         "format": "AKSI raw IANA CSV import manifest v1",
         "normalization": "UTF-8 CSV with Address Block, Destination, Globally Reachable columns; LF line endings; standard CSV quoting.",
