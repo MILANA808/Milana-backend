@@ -51,6 +51,11 @@ class IanaRegistryTests(unittest.TestCase):
         registry = IanaSpecialPurposeRegistry.from_csv(csv_text)
         self.assertTrue(registry.evaluate("8.8.8.8").allowed)
 
+    def test_invalid_address_type_is_rejected(self):
+        result = self.registry.evaluate(None)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "invalid_address")
+
     def test_missing_columns_fail_closed(self):
         with self.assertRaises(RegistryFormatError):
             IanaSpecialPurposeRegistry.from_csv("Address Block,Name\n8.8.8.0/24,public\n")
