@@ -47,8 +47,14 @@ def open_pinned_tcp(
         raise PinnedConnectError("a pinned connection plan is required")
     if isinstance(plan.port, bool) or not isinstance(plan.port, int) or plan.port not in (80, 443):
         raise PinnedConnectError("only ports 80 and 443 are permitted")
-    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
-        raise PinnedConnectError("timeout must be a finite positive number")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise PinnedConnectError("timeout must be a finite number between 0 and 60 seconds")
+    try:
+        timeout_value = float(timeout)
+    except (OverflowError, ValueError):
+        raise PinnedConnectError("timeout must be a finite number between 0 and 60 seconds")
+    if not math.isfinite(timeout_value) or not 0 < timeout_value <= 60:
+        raise PinnedConnectError("timeout must be a finite number between 0 and 60 seconds")
     decision = evaluate_answer_set(
         plan.approved_addresses, deny_networks=deny_networks, iana_registry=iana_registry
     )
@@ -60,7 +66,7 @@ def open_pinned_tcp(
         raise PinnedConnectError("invalid pinned IP address") from exc
     if str(address) not in decision.normalized_addresses:
         raise PinnedConnectError("connect IP is not in the approved answer set")
-    sock = _dial_literal_ip(str(address), plan.port, timeout)
+    sock = _dial_literal_ip(str(address), plan.port, timeout_value)
     try:
         peer = sock.getpeername()[0]
         if not connected_peer_matches_plan(plan, peer):
