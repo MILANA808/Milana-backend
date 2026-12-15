@@ -19,7 +19,8 @@ class TaskBackupBody(BaseModel):
 
 class ApprovalRequest(BaseModel):
     action:str=Field(min_length=1,max_length=100); reason:str=Field(default="",max_length=1000)
-class ApprovalUse(BaseModel): token:str=Field(min_length=16,max_length=200)
+class ApprovalUse(BaseModel):
+    token:str=Field(min_length=16,max_length=200)
 @router.get("/runtime")
 async def runtime():
     worker="unknown"
@@ -71,13 +72,13 @@ async def events(task_id:str, authorization: str | None = Header(None)):
         sent=0; idle=0
         while idle<30:
             task=load_task(task_id)
-            if not task: yield 'event: error\ndata: {"error":"Task not found"}\n\n'; return
+            if not task: yield 'event: error\\ndata: {"error":"Task not found"}\\n\\n'; return
             journal=task.get("journal",[])
             while sent<len(journal):
-                yield f"id: {sent}\nevent: journal\ndata: {json.dumps(journal[sent],ensure_ascii=False)}\n\n"; sent+=1; idle=0
+                yield f"id: {sent}\\nevent: journal\\ndata: {json.dumps(journal[sent],ensure_ascii=False)}\\n\\n"; sent+=1; idle=0
             if task.get("status") in {"COMPLETED","FAILED","STOPPED","NEEDS_PERMISSION","RECOVERABLE"}:
-                yield f"event: state\ndata: {json.dumps({'status':task.get('status')},ensure_ascii=False)}\n\n"; return
-            yield ": keepalive\n\n"; idle+=1; await asyncio.sleep(1)
+                yield f"event: state\\ndata: {json.dumps({'status':task.get('status')},ensure_ascii=False)}\\n\\n"; return
+            yield ": keepalive\\n\\n"; idle+=1; await asyncio.sleep(1)
     return StreamingResponse(stream(),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
 @router.post("/tasks/{task_id}/approval")
 async def request_approval(task_id:str,body:ApprovalRequest, authorization: str | None = Header(None)):
@@ -90,8 +91,7 @@ async def request_approval(task_id:str,body:ApprovalRequest, authorization: str 
 async def grant_approval(task_id:str,approval_id:str, authorization: str | None = Header(None)):
     user_id = require_user(authorization)
     task = load_task(task_id)
-    if not task:
-        raise HTTPException(404, "Task not found")
+    require_task_owner(task, user_id)
     token=await grant_token(task_id,approval_id, approver_id=user_id)
     return {"ok":True,"approval_id":approval_id,"status":"GRANTED","token":token}
 @router.post("/tasks/{task_id}/approval/{approval_id}/revoke")
