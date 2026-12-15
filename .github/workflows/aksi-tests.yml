@@ -18,5 +18,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Compile Python
         run: python -m compileall -q app main.py tests
+      - name: Verify normalized IANA registry snapshots
+        run: python -m security_poc.verify_registry_data
       - name: Gateway security tests
         run: python -m unittest tests.test_web_gateway tests.test_discovery_api -v
