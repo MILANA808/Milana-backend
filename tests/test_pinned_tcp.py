@@ -45,6 +45,41 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         self.assertIs(result, fake_socket)
         dial.assert_called_once_with("8.8.8.8", 443, 5.0)
 
+    def test_connector_rejects_non_positive_non_finite_and_boolean_timeout(self):
+        plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "example.com")
+        for timeout in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(timeout=timeout):
+                with mock.patch("security_poc.pinned_tcp._dial_literal_ip") as dial:
+                    with self.assertRaises(PinnedConnectError):
+                        open_pinned_tcp(plan, iana_registry=REGISTRY, timeout=timeout)
+                dial.assert_not_called()
+
+    def test_literal_dial_does_not_call_dns_resolver(self):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        client = accepted = None
+        try:
+            port = listener.getsockname()[1]
+            with mock.patch("socket.getaddrinfo", side_effect=AssertionError("DNS lookup attempted")):
+                client = _dial_literal_ip("127.0.0.1", port, 2.0)
+                accepted, _ = listener.accept()
+            self.assertEqual(client.getpeername()[0], "127.0.0.1")
+        finally:
+            if accepted is not None:
+                accepted.close()
+            if client is not None:
+                client.close()
+            listener.close()
+
+    def test_tls_wrapper_rejects_server_name_not_bound_to_plan(self):
+        plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "attacker.example")
+        context = mock.Mock()
+        context.verify_mode = 2
+        context.check_hostname = True
+        with self.assertRaises(PinnedConnectError):
+            wrap_pinned_tls(mock.Mock(), plan, context)
+
     def test_connector_rejects_private_answer_set_before_dial(self):
         plan = PinnedConnectionPlan("example.com", 443, ("127.0.0.1",), "127.0.0.1", "example.com")
         with mock.patch("security_poc.pinned_tcp._dial_literal_ip") as dial:
