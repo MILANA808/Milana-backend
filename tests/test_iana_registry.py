@@ -121,6 +121,37 @@ class IanaRegistryTests(unittest.TestCase):
         self.assertFalse(registry.evaluate("2001::1").allowed)
         self.assertTrue(registry.evaluate("2001:1::3").allowed)
 
+    def test_combined_ipv4_ipv6_snapshots_have_all_entries(self):
+        from pathlib import Path
+
+        data_dir = Path(__file__).resolve().parents[1] / "security_poc" / "data"
+        ipv4 = (data_dir / "iana-ipv4-special-registry.csv").read_text(encoding="utf-8")
+        ipv6 = (data_dir / "iana-ipv6-special-registry.csv").read_text(encoding="utf-8")
+        registry = IanaSpecialPurposeRegistry.from_csv_snapshots(ipv4, ipv6)
+        self.assertEqual(len(registry.entries), 51)
+        self.assertFalse(registry.evaluate("192.88.99.2").allowed)
+        self.assertFalse(registry.evaluate("5f00::1").allowed)
+        self.assertTrue(registry.evaluate("64:ff9b::1").allowed)
+
+    def test_combining_conflicting_snapshots_fails_closed(self):
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv_snapshots(
+                "Address Block,Destination,Globally Reachable\n8.8.8.0/24,True,True\n",
+                "Address Block,Destination,Globally Reachable\n8.8.8.0/24,False,False\n",
+            )
+
+    def test_snapshot_manifest_sha256_matches_normalized_files(self):
+        import hashlib
+        import json
+        from pathlib import Path
+
+        data_dir = Path(__file__).resolve().parents[1] / "security_poc" / "data"
+        manifest = json.loads((data_dir / "iana-registry-manifest.json").read_text(encoding="utf-8"))
+        for key in ("ipv4", "ipv6"):
+            record = manifest["registries"][key]
+            payload = (data_dir / record["file"]).read_bytes()
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), record["sha256"])
+
 
 if __name__ == "__main__":
     unittest.main()
