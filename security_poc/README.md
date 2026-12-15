@@ -10,7 +10,7 @@ This PoC evaluates already-resolved IP address sets supplied by deterministic te
 
 The policy rejects an entire answer set if it is empty, malformed, contains any non-global address, or contains an address in an explicitly denied range. IPv4-mapped IPv6 addresses are normalized to their embedded IPv4 address before evaluation. Scoped IPv6 literals are rejected.
 
-## IANA registry parser (new, not yet wired into address policy)
+## IANA registry parser (wired into the offline answer-set policy)
 
 `security_poc/iana_registry.py` adds an offline CSV parser for the IANA IPv4/IPv6 Special-Purpose Address Registries. It:
 - requires the `Address Block`, `Destination`, and `Globally Reachable` columns;
@@ -21,7 +21,7 @@ The policy rejects an entire answer set if it is empty, malformed, contains any 
 - applies longest-prefix matching so a more-specific entry takes precedence over a parent prefix;
 - requires both `Destination` and `Globally Reachable` to be true for a matched registry entry to be allowed.
 
-Important: the parser is currently tested against synthetic fixtures only. No official CSV snapshot is vendored yet, and this parser is not yet integrated into `evaluate_answer_set`. An unlisted address returns `not_listed`; callers must combine that result with a separately defined policy for ordinary unlisted global-unicast addresses. Do not treat this parser alone as a destination allow/deny policy.
+Integration: `evaluate_answer_set(..., iana_registry=registry)` now consults the parser for each globally classified address. If a longest-prefix IANA record matches, both Destination and Globally Reachable must be true or the address is rejected. An unlisted address is not approved by IANA; it falls back to the base Python `is_global` policy for ordinary global-unicast space. The two conservative compatibility-deny ranges remain active even when a registry is supplied. The caller must provide a complete, dated, integrity-checked registry snapshot; the repository still does not vendor official CSV snapshots. Tests use synthetic fixtures and do not establish completeness or freshness of any real snapshot.
 
 ## Source and compatibility policy
 
