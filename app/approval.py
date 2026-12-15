@@ -1,28 +1,45 @@
 """Shared, task-scoped, one-time approval primitives for AKSI.
 
-Approval requests are assigned to a specific authenticated approver. The
-requester cannot approve their own request, and unrelated authenticated users
-cannot grant it. Tokens are action-scoped and consumed once.
+Approval requests are assigned to a specific authenticated approver. State
+transitions are serialized by SQLite transactions, including across processes
+that share the same database file.
 """
 from __future__ import annotations
-import asyncio, hashlib, secrets
+
+import asyncio
+import hashlib
+import secrets
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Callable, Dict, TypeVar
+
 from fastapi import HTTPException
-from app.task_store import get as load_task, save as persist_task
-_LOCK = asyncio.Lock()
+
+from app.task_store import get as load_task, mutate as mutate_task
+
+T = TypeVar("T")
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
 
 def _task(task_id: str) -> Dict[str, Any]:
     task = load_task(task_id)
     if not task:
         raise HTTPException(404, "Task not found")
     return task
+
+
+def _mutate_task(task_id: str, operation: Callable[[Dict[str, Any]], T]) -> T:
+    try:
+        return mutate_task(task_id, operation)
+    except KeyError as exc:
+        raise HTTPException(404, "Task not found") from exc
+
 
 async def request_approval(
     task_id: str,
@@ -35,8 +52,8 @@ async def request_approval(
         raise HTTPException(400, "Requester and assigned approver are required")
     if requester_id == assigned_approver_id:
         raise HTTPException(400, "Approval must be assigned to another user")
-    async with _LOCK:
-        task = _task(task_id)
+
+    def add_request(task: Dict[str, Any]) -> Dict[str, Any]:
         approval = {
             "id": "approval-" + secrets.token_hex(8),
             "action": action,
@@ -47,9 +64,10 @@ async def request_approval(
             "created_at": now(),
         }
         task.setdefault("approvals", []).append(approval)
-        task["updated_at"] = now()
-        persist_task(task)
         return approval
+
+    return await asyncio.to_thread(_mutate_task, task_id, add_request)
+
 
 async def grant_approval(
     task_id: str,
@@ -58,8 +76,8 @@ async def grant_approval(
 ) -> str:
     if not approver_id:
         raise HTTPException(401, "Authenticated approver required")
-    async with _LOCK:
-        task = _task(task_id)
+
+    def grant(task: Dict[str, Any]) -> str:
         for approval in task.get("approvals", []):
             if approval.get("id") != approval_id:
                 continue
@@ -69,41 +87,53 @@ async def grant_approval(
                 raise HTTPException(403, "Approval requester cannot approve their own request")
             if approval.get("assigned_approver_id") != approver_id:
                 raise HTTPException(403, "Caller is not the assigned approver")
+
             token = "aksi-approval-" + secrets.token_urlsafe(24)
-            approval.update({
-                "status": "GRANTED",
-                "approver_id": approver_id,
-                "token_hash": token_hash(token),
-                "granted_at": now(),
-            })
-            task["updated_at"] = now()
-            persist_task(task)
+            approval.update(
+                {
+                    "status": "GRANTED",
+                    "approver_id": approver_id,
+                    "token_hash": token_hash(token),
+                    "granted_at": now(),
+                }
+            )
             return token
         raise HTTPException(404, "Approval not found")
 
+    return await asyncio.to_thread(_mutate_task, task_id, grant)
+
+
 async def revoke_approval(task_id: str, approval_id: str) -> None:
-    async with _LOCK:
-        task = _task(task_id)
+    def revoke(task: Dict[str, Any]) -> None:
         for approval in task.get("approvals", []):
-            if approval.get("id") == approval_id:
-                approval.update({"status": "REVOKED", "token_hash": None, "revoked_at": now()})
-                task["updated_at"] = now()
-                persist_task(task)
-                return
+            if approval.get("id") != approval_id:
+                continue
+            if approval.get("status") not in {"PENDING", "GRANTED"}:
+                raise HTTPException(409, "Approval can no longer be revoked")
+            approval.update({"status": "REVOKED", "token_hash": None, "revoked_at": now()})
+            return
         raise HTTPException(404, "Approval not found")
+
+    await asyncio.to_thread(_mutate_task, task_id, revoke)
+
 
 def public_approvals(task_id: str):
     task = _task(task_id)
     return [
-        {k: v for k, v in item.items() if k not in {"token", "token_hash"}}
+        {key: value for key, value in item.items() if key not in {"token", "token_hash"}}
         for item in task.get("approvals", [])
     ]
 
-async def consume_approval(task_id: str, token: str, action: str = "*") -> Dict[str, Any]:
-    """Consume once for this task; when action is supplied it must match exactly."""
-    async with _LOCK:
-        task = _task(task_id)
-        digest = token_hash(token)
+
+async def consume_approval(
+    task_id: str,
+    token: str,
+    action: str = "*",
+) -> Dict[str, Any]:
+    """Atomically consume one token for its task and, when specified, exact action."""
+    digest = token_hash(token)
+
+    def consume(task: Dict[str, Any]) -> Dict[str, Any]:
         for approval in task.get("approvals", []):
             matches = (
                 approval.get("token_hash") == digest
@@ -111,8 +141,17 @@ async def consume_approval(task_id: str, token: str, action: str = "*") -> Dict[
                 and (action == "*" or approval.get("action") == action)
             )
             if matches:
-                approval.update({"status": "CONSUMED", "consumed_at": now(), "token_hash": None})
-                task["updated_at"] = now()
-                persist_task(task)
+                approval.update(
+                    {
+                        "status": "CONSUMED",
+                        "consumed_at": now(),
+                        "token_hash": None,
+                    }
+                )
                 return approval
-        raise HTTPException(403, "Invalid, revoked, already consumed, or action-mismatched approval token")
+        raise HTTPException(
+            403,
+            "Invalid, revoked, already consumed, or action-mismatched approval token",
+        )
+
+    return await asyncio.to_thread(_mutate_task, task_id, consume)
