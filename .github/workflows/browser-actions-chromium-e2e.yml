@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
+# Do not cancel the security E2E run when a newer commit is pushed to the same PR.
+# Each commit should receive its own completed result for auditability.
 concurrency:
   group: browser-actions-chromium-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   chromium-e2e:
