@@ -45,7 +45,9 @@ def build_pinned_connection_plan(
     """
     if not isinstance(hostname, str):
         raise EgressPlanRejected("hostname must be a string")
-    raw_host = hostname.rstrip(".")
+    if hostname.endswith(".."):
+        raise EgressPlanRejected("invalid hostname")
+    raw_host = hostname[:-1] if hostname.endswith(".") else hostname
     if not raw_host or raw_host != raw_host.strip():
         raise EgressPlanRejected("invalid hostname")
     try:
