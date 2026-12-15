@@ -1,0 +1,25 @@
+{
+  "format": "AKSI normalized IANA registry snapshot manifest v1",
+  "retrieved_on": "2026-12-16",
+  "source_representation": "CSV normalized from the complete public IANA HTML registry tables; these are not the original downloadable IANA CSV bytes.",
+  "normalization": "Retained Address Block, Destination, and Globally Reachable columns; preserved footnote markers and blank deprecated flags; line endings LF; UTF-8.",
+  "registries": {
+    "ipv4": {
+      "source_url": "https://www.iana.org/assignments/iana-ipv4-special-registry",
+      "iana_last_updated": "2026-12-08",
+      "file": "iana-ipv4-special-registry.csv",
+      "sha256": "8659a8b5690012d5294ea8535538ae5232e9598cacbed3ea05eb4d46bcd49899",
+      "source_table_rows": 25,
+      "parsed_prefix_entries": 26
+    },
+    "ipv6": {
+      "source_url": "https://www.iana.org/assignments/iana-ipv6-special-registry",
+      "iana_last_updated": "2025-10-09",
+      "file": "iana-ipv6-special-registry.csv",
+      "sha256": "fbe7fc8f3d3cb505c6ce55de6abee64ae01b91b36ff4e104360de3d38e17c2c2",
+      "source_table_rows": 25,
+      "parsed_prefix_entries": 25
+    }
+  },
+  "caveat": "The SHA-256 values identify these normalized repository files, not IANA's original CSV or XML files. Verify source freshness and review the normalization before production use."
+}

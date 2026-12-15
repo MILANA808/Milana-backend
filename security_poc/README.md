@@ -1,0 +1,82 @@
+# AKSI Browser Security PoC 0.1
+
+Status: experimental, offline-only policy test harness. This is **not** a production proxy, firewall, DNS resolver, or proof of browser egress isolation.
+
+## Scope
+
+This PoC evaluates already-resolved IP address sets supplied by deterministic test fixtures. It performs no DNS queries, socket operations, HTTP requests, scans, or probes. It tests one narrow property:
+
+> A destination set is rejected unless every supplied address is globally reachable according to the pinned Python `ipaddress` policy, is outside the explicit IANA compatibility-deny ranges, and is outside operator-supplied deny networks.
+
+The policy rejects an entire answer set if it is empty, malformed, contains any non-global address, or contains an address in an explicitly denied range. IPv4-mapped IPv6 addresses are normalized to their embedded IPv4 address before evaluation. Scoped IPv6 literals are rejected.
+
+## IANA registry parser (wired into the offline answer-set policy)
+
+`security_poc/iana_registry.py` adds an offline CSV parser for the IANA IPv4/IPv6 Special-Purpose Address Registries. It:
+- requires the `Address Block`, `Destination`, and `Globally Reachable` columns;
+- treats blank fields and explicit IANA `N/A` values as false; rejects unknown or malformed boolean values with a parse error;
+- accepts IANA boolean footnote suffixes such as `True [1]`;
+- supports a quoted CSV cell containing multiple comma-separated prefixes;
+- rejects malformed prefixes and conflicting duplicate records;
+- applies longest-prefix matching so a more-specific entry takes precedence over a parent prefix;
+- requires both `Destination` and `Globally Reachable` to be true for a matched registry entry to be allowed.
+
+Integration: `evaluate_answer_set(..., iana_registry=registry)` requires a non-empty parsed registry object; a missing, invalid, or empty registry fails closed. If a longest-prefix IANA record matches, both Destination and Globally Reachable must be true or the address is rejected. An unlisted address is not approved by IANA; it falls back to the base Python `is_global` policy for ordinary global-unicast space. The two conservative compatibility-deny ranges remain active even when a registry is supplied. The caller must provide a complete, dated, integrity-checked registry snapshot. The repository now includes normalized extracts of the complete public IANA HTML tables, with a manifest recording source URLs, IANA update dates, row counts, normalization, and SHA-256 digests. These are repository-generated CSV files, not byte-for-byte copies of IANA's downloadable CSV files. Tests cover both synthetic fixtures and the normalized table extracts; this does not establish that the source is currently fresh or that the extraction process is independently verified.
+
+## Source and compatibility policy
+
+- Uses Python standard-library `ipaddress`. The repository CI for this revision ran under Python 3.11.18; this does not establish identical classification semantics across Python versions.
+- Python documents `is_global` as based on the IANA IPv4/IPv6 Special-Purpose Address Registries. Python 3.13 corrected several false positives and false negatives. Pin the runtime used by any deployment and run the address-policy suite on that exact version.
+- Registry sources:
+  - https://www.iana.org/assignments/iana-ipv4-special-registry
+  - https://www.iana.org/assignments/iana-ipv6-special-registry
+- Python docs: https://docs.python.org/3/library/ipaddress.html
+
+A local check on Python 3.13.5 found two conservative-override cases where `is_global` returned true while the IANA registry marks the corresponding special-purpose range as not globally reachable:
+- `192.88.99.0/24` (deprecated 6to4 relay anycast; the IANA entry for `192.88.99.2/32` has Globally Reachable=False).
+- `5f00::/16` (Segment Routing / SRv6 SIDs; Globally Reachable=False).
+
+Both prefixes are therefore rejected by the integrated registry policy even when the runtime reports `is_global=True`. The IPv4 compatibility override denies the whole /24, not just the listed /32; the IPv6 compatibility override denies the whole /16. This is intentionally conservative and may reject addresses that might have exceptional use.
+
+The two overrides are **not a complete copy of the IANA registries**. The normalized extracts in `security_poc/data/` are derived from the official IANA HTML tables, whose update dates and source URLs are recorded in `iana-registry-manifest.json`. The manifest hashes the exact normalized CSV files in this repository; it does not claim to hash IANA's original CSV or XML bytes. Review the extraction against the source tables before relying on these files. The offline verifier `python -m security_poc.verify_registry_data` is now part of the backend test workflow. It checks manifest structure, HTTPS IANA source hostnames, retrieval/update date syntax, exact file SHA-256, source row counts, parsed-prefix counts, and IPv4/IPv6 family separation. This verifies consistency of checked-in artifacts only; it does not fetch IANA, prove the HTML extraction was complete, authenticate the upstream data, or establish freshness. The next step is an independently reproducible extraction from archived upstream source material.
+
+## Run
+
+```sh
+python -m unittest discover -s tests -p 'test_browser_security_address_policy.py' -v
+python -m unittest discover -s tests -p 'test_iana_registry.py' -v
+```
+
+No third-party packages are required.
+
+## Explicit non-goals
+
+This PoC does **not** prove:
+- that a proxy connects to the exact IP address it validated;
+- resistance to DNS rebinding or resolver cache races;
+- redirect, CONNECT, WebSocket, QUIC, WebRTC, or browser bypass resistance;
+- that a host/container firewall is correctly configured;
+- security of Envoy, Chromium, Render, or AKSI as a whole.
+
+Those require an isolated integration test environment and observation at the network boundary. Do not use this module as the sole SSRF control in production.
+
+## Rights and safety
+
+Tests use only synthetic address literals and deterministic local fixtures. No third-party hosts are contacted. No third-party source code is copied into this PoC. The implementation uses Python's standard library. The repository's existing license and notices remain authoritative.
+
+## Reproducible import from original IANA CSV
+
+The checked-in CSV extracts were originally normalized from the public HTML tables. To reproduce them from IANA's downloadable CSV files, download both original files from these official links:
+
+- IPv4: https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv
+- IPv6: https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv
+
+Then run from the repository root:
+
+```sh
+python -m security_poc.import_iana_csv --ipv4 /path/to/iana-ipv4-special-registry-1.csv --ipv6 /path/to/iana-ipv6-special-registry-1.csv
+```
+
+This writes deterministic three-column normalized CSV files and `iana-raw-import-manifest.json`. The generated manifest records the SHA-256 of the exact raw source bytes as well as normalized output hashes and row/prefix counts. To verify that a later import reproduces existing generated outputs without modifying them, run the same command with `--check`.
+
+The importer itself is offline and never fetches URLs. The user must obtain the raw CSV files directly from IANA. A successful import proves byte-level provenance for the supplied local files and deterministic normalization; it does not prove that the local files were downloaded securely unless their acquisition is independently verified. Do not overwrite the current checked-in normalized snapshots until the imported output has been reviewed and compared.
