@@ -8,10 +8,10 @@ from security_poc.pinned_tcp import PinnedConnectError, _dial_literal_ip, open_p
 
 
 REGISTRY = IanaSpecialPurposeRegistry.from_csv(
-    "Address Block,Destination,Globally Reachable\\n"
-    "8.8.8.0/24,True,True\\n"
-    "1.1.1.0/24,True,True\\n"
-    "10.0.0.0/8,False,False\\n"
+    "Address Block,Destination,Globally Reachable\n"
+    "8.8.8.0/24,True,True\n"
+    "1.1.1.0/24,True,True\n"
+    "10.0.0.0/8,False,False\n"
 )
 
 
