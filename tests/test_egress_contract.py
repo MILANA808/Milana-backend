@@ -87,6 +87,13 @@ class PinnedEgressContractTests(unittest.TestCase):
                         hostname, 443, ["8.8.8.8"], iana_registry=REGISTRY
                     )
 
+    def test_single_trailing_root_dot_is_normalized(self):
+        plan = build_pinned_connection_plan(
+            "example.com.", 443, ["8.8.8.8"], iana_registry=REGISTRY
+        )
+        self.assertEqual(plan.hostname, "example.com")
+        self.assertEqual(plan.tls_server_name, "example.com")
+
     def test_unicode_hostname_is_normalized_to_idna_ascii(self):
         plan = build_pinned_connection_plan(
             "пример.рф", 443, ["8.8.8.8"], iana_registry=REGISTRY
