@@ -84,14 +84,32 @@ def open_pinned_tcp(
         raise
 
 
-def wrap_pinned_tls(sock: socket.socket, plan: PinnedConnectionPlan, context: ssl.SSLContext) -> ssl.SSLSocket:
-    """Wrap pinned TCP while retaining certificate and hostname verification."""
+def wrap_pinned_tls(
+    sock: socket.socket,
+    plan: PinnedConnectionPlan,
+    context: ssl.SSLContext,
+    *,
+    iana_registry: IanaSpecialPurposeRegistry,
+    deny_networks: Iterable[str] = (),
+) -> ssl.SSLSocket:
+    """Revalidate the plan and peer before TLS with hostname verification."""
     if not isinstance(plan, PinnedConnectionPlan):
         raise PinnedConnectError("a pinned connection plan is required")
     if plan.port != 443 or not plan.tls_server_name:
         raise PinnedConnectError("TLS is only available for HTTPS plans")
-    if plan.tls_server_name != plan.hostname:
-        raise PinnedConnectError("TLS server name must match the validated plan hostname")
+    try:
+        deny_networks = tuple(deny_networks)
+        canonical_plan = build_pinned_connection_plan(
+            plan.hostname,
+            plan.port,
+            plan.approved_addresses,
+            iana_registry=iana_registry,
+            deny_networks=deny_networks,
+        )
+    except (EgressPlanRejected, TypeError, ValueError) as exc:
+        raise PinnedConnectError("TLS connection plan failed canonical revalidation") from exc
+    if canonical_plan != plan:
+        raise PinnedConnectError("TLS connection plan fields are inconsistent or non-canonical")
     if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
         raise PinnedConnectError("TLS context must verify certificates and hostnames")
     try:
