@@ -12,7 +12,12 @@ import ssl
 from typing import Iterable
 
 from .address_policy import evaluate_answer_set
-from .egress_contract import PinnedConnectionPlan, connected_peer_matches_plan
+from .egress_contract import (
+    EgressPlanRejected,
+    PinnedConnectionPlan,
+    build_pinned_connection_plan,
+    connected_peer_matches_plan,
+)
 from .iana_registry import IanaSpecialPurposeRegistry
 
 
@@ -55,21 +60,24 @@ def open_pinned_tcp(
         raise PinnedConnectError("timeout must be a finite number between 0 and 60 seconds")
     if not math.isfinite(timeout_value) or not 0 < timeout_value <= 60:
         raise PinnedConnectError("timeout must be a finite number between 0 and 60 seconds")
-    decision = evaluate_answer_set(
-        plan.approved_addresses, deny_networks=deny_networks, iana_registry=iana_registry
-    )
-    if not decision.allowed or not decision.normalized_addresses:
-        raise PinnedConnectError("approved address set failed revalidation")
     try:
-        address = ipaddress.ip_address(plan.connect_ip)
-    except (TypeError, ValueError) as exc:
-        raise PinnedConnectError("invalid pinned IP address") from exc
-    if str(address) not in decision.normalized_addresses:
-        raise PinnedConnectError("connect IP is not in the approved answer set")
-    sock = _dial_literal_ip(str(address), plan.port, timeout_value)
+        deny_networks = tuple(deny_networks)
+        canonical_plan = build_pinned_connection_plan(
+            plan.hostname,
+            plan.port,
+            plan.approved_addresses,
+            iana_registry=iana_registry,
+            deny_networks=deny_networks,
+        )
+    except (EgressPlanRejected, TypeError, ValueError) as exc:
+        raise PinnedConnectError("connection plan failed canonical revalidation") from exc
+    if canonical_plan != plan:
+        raise PinnedConnectError("connection plan fields are inconsistent or non-canonical")
+    address = ipaddress.ip_address(canonical_plan.connect_ip)
+    sock = _dial_literal_ip(str(address), canonical_plan.port, timeout_value)
     try:
         peer = sock.getpeername()[0]
-        if not connected_peer_matches_plan(plan, peer):
+        if not connected_peer_matches_plan(canonical_plan, peer):
             raise PinnedConnectError("connected peer differs from pinned IP")
         return sock
     except Exception:
