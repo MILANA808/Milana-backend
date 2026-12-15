@@ -51,6 +51,20 @@ class IanaRegistryTests(unittest.TestCase):
         registry = IanaSpecialPurposeRegistry.from_csv(csv_text)
         self.assertTrue(registry.evaluate("8.8.8.8").allowed)
 
+    def test_na_footnote_is_conservatively_false(self):
+        csv_text = """Address Block,Destination,Globally Reachable
+2001::/32,True,N/A [2]
+"""
+        registry = IanaSpecialPurposeRegistry.from_csv(csv_text)
+        self.assertFalse(registry.evaluate("2001::1").allowed)
+
+    def test_unknown_boolean_value_fails_closed_with_parse_error(self):
+        csv_text = """Address Block,Destination,Globally Reachable
+8.8.8.0/24,Treu,True
+"""
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
     def test_invalid_address_type_is_rejected(self):
         result = self.registry.evaluate(None)
         self.assertFalse(result.allowed)
