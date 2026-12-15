@@ -72,7 +72,17 @@ class IanaSpecialPurposeRegistry:
         if not isinstance(content, str) or not content.strip():
             raise RegistryFormatError("empty registry snapshot")
         reader = csv.DictReader(io.StringIO(content))
-        if reader.fieldnames is None or not _REQUIRED_COLUMNS.issubset(reader.fieldnames):
+        if reader.fieldnames is None:
+            raise RegistryFormatError("required IANA CSV columns are missing")
+        # DictReader silently overwrites earlier values when a header name is
+        # duplicated. Reject ambiguous headers before reading any records.
+        headers = [name.strip() if name is not None else "" for name in reader.fieldnames]
+        if any(not name for name in headers):
+            raise RegistryFormatError("blank CSV header name")
+        if len(headers) != len(set(headers)):
+            raise RegistryFormatError("duplicate CSV header name")
+        reader.fieldnames = headers
+        if not _REQUIRED_COLUMNS.issubset(headers):
             raise RegistryFormatError("required IANA CSV columns are missing")
 
         entries: dict[tuple[int, int, int], RegistryEntry] = {}
