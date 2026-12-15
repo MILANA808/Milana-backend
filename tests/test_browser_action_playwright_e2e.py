@@ -16,15 +16,31 @@ from playwright.async_api import async_playwright
 import app.api.browser_agent as browser_agent
 import app.api.core as core
 import app.task_store as task_store
+from app import db_sqlite
 
 
 async def _run_browser_approval_e2e(monkeypatch, tmp_path):
     monkeypatch.setattr(task_store, "DB_PATH", tmp_path / "playwright-browser.sqlite3")
+    monkeypatch.setattr(db_sqlite, "DB_PATH", str(tmp_path / "playwright-auth.sqlite3"))
     task_store.init()
+    db_sqlite.init_db()
+
+    owner_user = db_sqlite.register_user("owner-e2e", "owner-e2e-password")
+    reviewer_user = db_sqlite.register_user("reviewer-e2e", "reviewer-e2e-password")
+    attacker_user = db_sqlite.register_user("attacker-e2e", "attacker-e2e-password")
+    tokens = {
+        "owner-test-token": owner_user["id"],
+        "reviewer-test-token": reviewer_user["id"],
+        "attacker-test-token": attacker_user["id"],
+    }
+    expires_at = datetime.now(timezone.utc).timestamp() + 3600
+    for token, user_id in tokens.items():
+        db_sqlite.create_session(user_id, token, expires_at)
+
     now = datetime.now(timezone.utc).isoformat()
     task_store.save({
         "id": "task-playwright-browser",
-        "owner_id": "owner",
+        "owner_id": owner_user["id"],
         "created_at": now,
         "updated_at": now,
         "status": "RUNNING",
@@ -32,25 +48,9 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
         "approvals": [],
     })
 
-    identities = {
-        "owner-test-token": "owner",
-        "reviewer-test-token": "reviewer",
-        "attacker-test-token": "attacker",
-    }
-
-    async def resolve_identity(authorization: str | None = Header(None)):
-        if not authorization or not authorization.startswith("Bearer "):
-            raise HTTPException(401, "Authentication required")
-        user_id = identities.get(authorization[7:])
-        if not user_id:
-            raise HTTPException(401, "Invalid or expired session")
-        return user_id
-
     app = FastAPI()
     app.include_router(core.router)
     app.include_router(browser_agent.router)
-    app.dependency_overrides[core.require_user] = resolve_identity
-    app.dependency_overrides[browser_agent.require_user] = resolve_identity
 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
@@ -86,7 +86,7 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
                 json={
                     "action": "browser.click",
                     "selector": "#pay",
-                    "approver_id": "reviewer",
+                    "approver_id": reviewer_user["id"],
                 },
             )
             assert requested.status_code == 200, requested.text
