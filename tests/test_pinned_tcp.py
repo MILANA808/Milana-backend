@@ -125,7 +125,7 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         context.check_hostname = True
         wrapped = mock.Mock()
         context.wrap_socket.return_value = wrapped
-        result = wrap_pinned_tls(sock, plan, context)
+        result = wrap_pinned_tls(sock, plan, context, iana_registry=REGISTRY)
         self.assertIs(result, wrapped)
         context.wrap_socket.assert_called_once_with(sock, server_hostname="example.com")
 
@@ -149,7 +149,7 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         context.verify_mode = 0
         context.check_hostname = False
         with self.assertRaises(PinnedConnectError):
-            wrap_pinned_tls(mock.Mock(), plan, context)
+            wrap_pinned_tls(mock.Mock(), plan, context, iana_registry=REGISTRY)
 
 
 if __name__ == "__main__":
