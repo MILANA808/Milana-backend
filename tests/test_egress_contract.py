@@ -77,7 +77,7 @@ class PinnedEgressContractTests(unittest.TestCase):
 
     def test_invalid_dns_hostnames_are_rejected(self):
         for hostname in (
-            "", "example..com", "-example.com", "example-.com",
+            "", ".", "example..com", "example.com..", "example.com...", "-example.com", "example-.com",
             "example.com/path", "user@example.com", "localhost",
             "127.0.0.1", "2001:4860:4860::8888", "a" * 64 + ".com",
         ):
