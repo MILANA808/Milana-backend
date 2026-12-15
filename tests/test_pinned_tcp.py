@@ -78,7 +78,7 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         context.verify_mode = 2
         context.check_hostname = True
         with self.assertRaises(PinnedConnectError):
-            wrap_pinned_tls(mock.Mock(), plan, context)
+            wrap_pinned_tls(mock.Mock(), plan, context, iana_registry=REGISTRY)
 
     def test_connector_rejects_inconsistent_plan_fields_before_dial(self):
         cases = (
@@ -93,6 +93,17 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
                         open_pinned_tcp(plan, iana_registry=REGISTRY)
                 dial.assert_not_called()
 
+    def test_tls_wrapper_rejects_forged_plan_before_wrapping(self):
+        plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "1.1.1.1", "example.com")
+        sock = mock.Mock()
+        sock.getpeername.return_value = ("1.1.1.1", 443)
+        context = mock.Mock()
+        context.verify_mode = 2
+        context.check_hostname = True
+        with self.assertRaises(PinnedConnectError):
+            wrap_pinned_tls(sock, plan, context, iana_registry=REGISTRY)
+        context.wrap_socket.assert_not_called()
+
     def test_tls_wrapper_rejects_socket_with_wrong_connected_peer(self):
         plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "example.com")
         sock = mock.Mock()
@@ -101,7 +112,7 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         context.verify_mode = 2
         context.check_hostname = True
         with self.assertRaises(PinnedConnectError):
-            wrap_pinned_tls(sock, plan, context)
+            wrap_pinned_tls(sock, plan, context, iana_registry=REGISTRY)
         context.wrap_socket.assert_not_called()
 
     def test_tls_wrapper_uses_plan_hostname_after_peer_check(self):
