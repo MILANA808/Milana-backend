@@ -128,6 +128,18 @@ class AddressPolicyTests(unittest.TestCase):
         self.assertFalse(result.allowed)
         self.assertEqual(result.reason, "non_global_address")
 
+    def test_combined_repository_snapshots_drive_policy_for_both_families(self):
+        from pathlib import Path
+
+        data_dir = Path(__file__).resolve().parents[1] / "security_poc" / "data"
+        registry = IanaSpecialPurposeRegistry.from_csv_snapshots(
+            (data_dir / "iana-ipv4-special-registry.csv").read_text(encoding="utf-8"),
+            (data_dir / "iana-ipv6-special-registry.csv").read_text(encoding="utf-8"),
+        )
+        self.assertFalse(evaluate_answer_set(["5f00::1"], iana_registry=registry).allowed)
+        self.assertFalse(evaluate_answer_set(["192.88.99.2"], iana_registry=registry).allowed)
+        self.assertTrue(evaluate_answer_set(["64:ff9b::1"], iana_registry=registry).allowed)
+
 
 if __name__ == "__main__":
     unittest.main()
