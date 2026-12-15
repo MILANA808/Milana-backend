@@ -114,6 +114,7 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
         with self.assertRaises(PinnedConnectError):
             wrap_pinned_tls(sock, plan, context, iana_registry=REGISTRY)
         context.wrap_socket.assert_not_called()
+        sock.close.assert_called_once()
 
     def test_tls_wrapper_uses_plan_hostname_after_peer_check(self):
         plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "example.com")
