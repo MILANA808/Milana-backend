@@ -39,10 +39,15 @@ class RegistryFormatError(ValueError):
 
 
 def _registry_bool(value: str | None) -> bool:
-    if value is None:
+    if value is None or not value.strip():
         return False
-    match = _BOOL.fullmatch(value.strip())
-    return bool(match and match.group(1).lower() == "true")
+    normalized = value.strip()
+    match = _BOOL.fullmatch(normalized)
+    if match:
+        return match.group(1).lower() == "true"
+    if _NOT_APPLICABLE.fullmatch(normalized):
+        return False
+    raise RegistryFormatError(f"unrecognized IANA boolean value: {normalized!r}")
 
 
 def _parse_blocks(value: str) -> Iterable[IPNetwork]:
