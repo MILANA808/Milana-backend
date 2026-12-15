@@ -5,7 +5,9 @@ freshness of the upstream IANA source documents.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 from datetime import date
 from pathlib import Path
@@ -50,6 +52,9 @@ def verify_registry_data() -> dict[str, object]:
         if digest != record.get("sha256"):
             raise ValueError(f"{family}: SHA-256 mismatch")
         text = payload.decode("utf-8")
+        source_rows = sum(1 for _ in csv.reader(io.StringIO(text))) - 1
+        if source_rows != record.get("source_table_rows"):
+            raise ValueError(f"{family}: manifest source-row count mismatch")
         registry = IanaSpecialPurposeRegistry.from_csv(text)
         if len(registry.entries) != expected_count:
             raise ValueError(
