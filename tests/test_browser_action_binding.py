@@ -154,3 +154,58 @@ def test_type_approval_binds_exact_text_and_submit_flag(monkeypatch, tmp_path):
     assert result["ok"] is True
     assert page.filled[0][1] == "10"
     assert page.pressed == []
+
+
+def test_queued_click_is_rejected_if_session_closes_first(monkeypatch, tmp_path):
+    page = seed(monkeypatch, tmp_path)
+    session = browser_agent._SESSIONS["session-1"]
+
+    class Closer:
+        async def close(self):
+            return None
+
+        async def stop(self):
+            return None
+
+    session.update({"context": Closer(), "browser": Closer(), "pw": Closer()})
+
+    async def scenario():
+        request = await browser_agent.request_browser_approval(
+            "session-1",
+            browser_agent.BrowserApprovalRequest(
+                action="browser.click", selector="#pay", approver_id="reviewer"
+            ),
+            user_id="owner",
+        )
+        token = await approval.grant_approval(
+            "task-browser", request["approval"]["id"], approver_id="reviewer"
+        )
+
+        lock = session["action_lock"]
+        await lock.acquire()
+        close_task = asyncio.create_task(
+            browser_agent.close_browser_session("session-1", user_id="owner")
+        )
+        await asyncio.sleep(0)
+        click_task = asyncio.create_task(
+            browser_agent.click(
+                "session-1",
+                browser_agent.ClickRequest(selector="#pay", approval_token=token),
+                user_id="owner",
+            )
+        )
+        await asyncio.sleep(0)
+        lock.release()
+
+        closed = await close_task
+        assert closed == {"ok": True, "status": "CLOSED"}
+        with pytest.raises(HTTPException) as stale_action:
+            await click_task
+        assert stale_action.value.status_code == 410
+        assert page.clicked == []
+        assert browser_agent._SESSIONS.get("session-1") is None
+        # The approval was not consumed by a request queued behind close.
+        persisted = task_store.get("task-browser")
+        assert persisted["approvals"][0]["status"] == "GRANTED"
+
+    asyncio.run(scenario())
