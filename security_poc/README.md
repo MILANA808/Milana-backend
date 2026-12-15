@@ -10,6 +10,19 @@ This PoC evaluates already-resolved IP address sets supplied by deterministic te
 
 The policy rejects an entire answer set if it is empty, malformed, contains any non-global address, or contains an address in an explicitly denied range. IPv4-mapped IPv6 addresses are normalized to their embedded IPv4 address before evaluation. Scoped IPv6 literals are rejected.
 
+## IANA registry parser (new, not yet wired into address policy)
+
+`security_poc/iana_registry.py` adds an offline CSV parser for the IANA IPv4/IPv6 Special-Purpose Address Registries. It:
+- requires the `Address Block`, `Destination`, and `Globally Reachable` columns;
+- treats missing, unknown, or malformed boolean values as false;
+- accepts IANA boolean footnote suffixes such as `True [1]`;
+- supports a quoted CSV cell containing multiple comma-separated prefixes;
+- rejects malformed prefixes and conflicting duplicate records;
+- applies longest-prefix matching so a more-specific entry takes precedence over a parent prefix;
+- requires both `Destination` and `Globally Reachable` to be true for a matched registry entry to be allowed.
+
+Important: the parser is currently tested against synthetic fixtures only. No official CSV snapshot is vendored yet, and this parser is not yet integrated into `evaluate_answer_set`. An unlisted address returns `not_listed`; callers must combine that result with a separately defined policy for ordinary unlisted global-unicast addresses. Do not treat this parser alone as a destination allow/deny policy.
+
 ## Source and compatibility policy
 
 - Python standard-library `ipaddress`; minimum Python version: 3.13.
@@ -25,12 +38,13 @@ A local check on Python 3.13.5 found two conservative-override cases where `is_g
 
 Both prefixes are therefore explicitly denied by this PoC, even when the runtime reports `is_global=True`. The IPv4 override denies the whole /24, not just the listed /32; the IPv6 override denies the whole /16. This is intentionally conservative and may reject addresses that might have exceptional use.
 
-These two overrides are **not a complete vendored copy of the IANA registries**. The Python runtime version must be pinned in any later executable deployment. A future release should vendor dated IANA CSV snapshots, verify their hashes, parse all registry rows with longest-prefix semantics, and compare runtime classification against them before relying on this helper in a security boundary.
+The two overrides are **not a complete vendored copy of the IANA registries**. The next step is to obtain dated official CSV snapshots, record their retrieval date and SHA-256 digests, add them as data with source attribution, and test the parser against the complete snapshots. The parser must then be integrated only after the handling of unlisted ranges is explicitly specified and reviewed.
 
 ## Run
 
 ```sh
 python -m unittest discover -s tests -p 'test_browser_security_address_policy.py' -v
+python -m unittest discover -s tests -p 'test_iana_registry.py' -v
 ```
 
 No third-party packages are required.
