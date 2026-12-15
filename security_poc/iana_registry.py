@@ -17,6 +17,7 @@ IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 _REQUIRED_COLUMNS = {"Address Block", "Destination", "Globally Reachable"}
 _BOOL = re.compile(r"^(true|false)(?:\s*\[\d+\])?$", re.IGNORECASE)
+_NOT_APPLICABLE = re.compile(r"^n/a(?:\s*\[\d+\])?$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
