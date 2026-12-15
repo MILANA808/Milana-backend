@@ -73,6 +73,11 @@ class IanaCsvImportTests(unittest.TestCase):
         with self.assertRaises(SourceCSVError):
             normalize_iana_csv(raw, "ipv4")
 
+    def test_malformed_csv_quoting_is_rejected(self):
+        raw = (HEADER + '"unterminated,Example,True,True\r\n').encode()
+        with self.assertRaises(SourceCSVError):
+            normalize_iana_csv(raw, "ipv4")
+
     def test_import_and_check_mode_are_reproducible(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
