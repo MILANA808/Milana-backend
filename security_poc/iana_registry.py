@@ -71,6 +71,8 @@ class IanaSpecialPurposeRegistry:
 
         entries: dict[tuple[int, int, int], RegistryEntry] = {}
         for row_number, row in enumerate(reader, start=2):
+            if None in row:
+                raise RegistryFormatError(f"unexpected extra CSV fields at row {row_number}")
             block = (row.get("Address Block") or "").strip()
             if not block:
                 raise RegistryFormatError(f"missing Address Block at row {row_number}")
