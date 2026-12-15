@@ -68,6 +68,31 @@ class IanaRegistryTests(unittest.TestCase):
         with self.assertRaises(RegistryFormatError):
             IanaSpecialPurposeRegistry.from_csv(csv_text)
 
+    def test_official_iana_header_and_blank_retired_record(self):
+        csv_text = """Address Block,Name,RFC,Allocation Date,Termination Date,Source,Destination,Forwardable,Globally Reachable,Reserved-by-Protocol
+192.88.99.0/24,Deprecated (6to4 Relay Anycast),[RFC 7526],2001-06,2015-03,,,,
+192.88.99.2/32,6a44-relay anycast address,[RFC 6751],2012-10,N/A,True,True,True,False,False
+"""
+        registry = IanaSpecialPurposeRegistry.from_csv(csv_text)
+        self.assertFalse(registry.evaluate("192.88.99.1").allowed)
+        specific = registry.evaluate("192.88.99.2")
+        self.assertEqual(specific.network, "192.88.99.2/32")
+        self.assertFalse(specific.allowed)
+
+    def test_official_iana_header_with_footnote_values(self):
+        csv_text = """Address Block,Name,RFC,Allocation Date,Termination Date,Source,Destination,Forwardable,Globally Reachable,Reserved-by-Protocol
+127.0.0.0/8,Loopback,[RFC 1122],1981-09,N/A,False [1],False [1],False [1],False [1],True
+"""
+        registry = IanaSpecialPurposeRegistry.from_csv(csv_text)
+        self.assertFalse(registry.evaluate("127.0.0.1").allowed)
+
+    def test_extra_csv_columns_fail_closed(self):
+        csv_text = """Address Block,Name,Destination,Globally Reachable
+8.8.8.0/24,Public,True,True,unexpected
+"""
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
     def test_invalid_prefix_fails_closed(self):
         csv_text = """Address Block,Destination,Globally Reachable
 8.8.8.1/24,True,True
