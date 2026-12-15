@@ -77,15 +77,15 @@ def evaluate_answer_set(
     for address in parsed:
         if not address.is_global:
             return Decision(False, "non_global_address", normalized)
+        if iana_registry is not None:
+            registry_result = iana_registry.evaluate(address)
+            if registry_result.matched and not registry_result.allowed:
+                return Decision(False, "iana_registry_denied", normalized)
         if any(
             address.version == network.version and address in network
             for network in special_deny
         ):
             return Decision(False, "iana_non_global_special_range", normalized)
-        if iana_registry is not None:
-            registry_result = iana_registry.evaluate(address)
-            if registry_result.matched and not registry_result.allowed:
-                return Decision(False, "iana_registry_denied", normalized)
         if any(
             address.version == network.version and address in network
             for network in operator_deny
