@@ -47,7 +47,7 @@ class LiteralPinnedTcpIntegrationTests(unittest.TestCase):
 
     def test_connector_rejects_non_positive_non_finite_and_boolean_timeout(self):
         plan = PinnedConnectionPlan("example.com", 443, ("8.8.8.8",), "8.8.8.8", "example.com")
-        for timeout in (0, -1, float("nan"), float("inf"), True):
+        for timeout in (0, -1, 60.1, 10**1000, float("nan"), float("inf"), True):
             with self.subTest(timeout=timeout):
                 with mock.patch("security_poc.pinned_tcp._dial_literal_ip") as dial:
                     with self.assertRaises(PinnedConnectError):
