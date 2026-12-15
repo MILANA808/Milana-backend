@@ -50,7 +50,7 @@ def normalize_iana_csv(raw: bytes, family: str) -> tuple[bytes, dict[str, Any]]:
         raise SourceCSVError(f"source CSV missing required columns: {sorted(missing)}")
 
     output = io.StringIO(newline="")
-    writer = csv.writer(output, lineterminator="\\n")
+    writer = csv.writer(output, lineterminator="\n")
     writer.writerow(COLUMNS)
     rows = 0
     expected_version = REGISTRIES[family][1]
@@ -108,7 +108,7 @@ def import_snapshots(ipv4_path: Path, ipv6_path: Path, output_dir: Path, check: 
         manifest["registries"][family] = metadata
 
     manifest_path = output_dir / "iana-raw-import-manifest.json"
-    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\\n").encode("utf-8")
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     if check:
         if not manifest_path.is_file() or manifest_path.read_bytes() != manifest_bytes:
             raise SourceCSVError(f"import manifest differs from {manifest_path}")
