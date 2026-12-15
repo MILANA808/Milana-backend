@@ -32,6 +32,13 @@ class AddressPolicyTests(unittest.TestCase):
         self.assertFalse(result.allowed)
         self.assertEqual(result.reason, "iana_registry_required")
 
+    def test_empty_registry_fails_closed(self):
+        result = evaluate_answer_set(
+            ["8.8.8.8"], iana_registry=IanaSpecialPurposeRegistry(entries=())
+        )
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "iana_registry_required")
+
     def test_all_global_ipv4_answers_are_allowed(self):
         result = evaluate(["8.8.8.8", "1.1.1.1"])
         self.assertTrue(result.allowed)
