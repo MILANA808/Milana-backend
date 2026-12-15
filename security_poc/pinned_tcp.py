@@ -92,30 +92,41 @@ def wrap_pinned_tls(
     iana_registry: IanaSpecialPurposeRegistry,
     deny_networks: Iterable[str] = (),
 ) -> ssl.SSLSocket:
-    """Revalidate the plan and peer before TLS with hostname verification."""
-    if not isinstance(plan, PinnedConnectionPlan):
-        raise PinnedConnectError("a pinned connection plan is required")
-    if plan.port != 443 or not plan.tls_server_name:
-        raise PinnedConnectError("TLS is only available for HTTPS plans")
+    """Revalidate the plan and peer before TLS with hostname verification.
+
+    The function takes ownership of the TCP socket: if validation or the TLS
+    handshake fails, the underlying socket is closed.
+    """
     try:
-        deny_networks = tuple(deny_networks)
-        canonical_plan = build_pinned_connection_plan(
-            plan.hostname,
-            plan.port,
-            plan.approved_addresses,
-            iana_registry=iana_registry,
-            deny_networks=deny_networks,
-        )
-    except (EgressPlanRejected, TypeError, ValueError) as exc:
-        raise PinnedConnectError("TLS connection plan failed canonical revalidation") from exc
-    if canonical_plan != plan:
-        raise PinnedConnectError("TLS connection plan fields are inconsistent or non-canonical")
-    if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
-        raise PinnedConnectError("TLS context must verify certificates and hostnames")
-    try:
-        peer = sock.getpeername()[0]
-    except (AttributeError, OSError, TypeError, IndexError) as exc:
-        raise PinnedConnectError("connected TCP peer could not be verified before TLS") from exc
-    if not connected_peer_matches_plan(plan, peer):
-        raise PinnedConnectError("TCP peer differs from the pinned IP before TLS")
-    return context.wrap_socket(sock, server_hostname=plan.tls_server_name)
+        if not isinstance(plan, PinnedConnectionPlan):
+            raise PinnedConnectError("a pinned connection plan is required")
+        if plan.port != 443 or not plan.tls_server_name:
+            raise PinnedConnectError("TLS is only available for HTTPS plans")
+        try:
+            deny_networks = tuple(deny_networks)
+            canonical_plan = build_pinned_connection_plan(
+                plan.hostname,
+                plan.port,
+                plan.approved_addresses,
+                iana_registry=iana_registry,
+                deny_networks=deny_networks,
+            )
+        except (EgressPlanRejected, TypeError, ValueError) as exc:
+            raise PinnedConnectError("TLS connection plan failed canonical revalidation") from exc
+        if canonical_plan != plan:
+            raise PinnedConnectError("TLS connection plan fields are inconsistent or non-canonical")
+        if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
+            raise PinnedConnectError("TLS context must verify certificates and hostnames")
+        try:
+            peer = sock.getpeername()[0]
+        except (AttributeError, OSError, TypeError, IndexError) as exc:
+            raise PinnedConnectError("connected TCP peer could not be verified before TLS") from exc
+        if not connected_peer_matches_plan(canonical_plan, peer):
+            raise PinnedConnectError("TCP peer differs from pinned IP before TLS")
+        return context.wrap_socket(sock, server_hostname=canonical_plan.tls_server_name)
+    except Exception:
+        try:
+            sock.close()
+        except (AttributeError, OSError):
+            pass
+        raise
