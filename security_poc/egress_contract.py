@@ -8,6 +8,7 @@ retaining the hostname only for TLS SNI / HTTP authority.
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -44,15 +45,29 @@ def build_pinned_connection_plan(
     """
     if not isinstance(hostname, str):
         raise EgressPlanRejected("hostname must be a string")
-    normalized_host = hostname.rstrip(".").lower()
-    if (
-        not normalized_host
-        or normalized_host != normalized_host.strip()
-        or any(character.isspace() for character in normalized_host)
-        or "/" in normalized_host
-        or "@" in normalized_host
-    ):
+    raw_host = hostname.rstrip(".")
+    if not raw_host or raw_host != raw_host.strip():
         raise EgressPlanRejected("invalid hostname")
+    try:
+        normalized_host = raw_host.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise EgressPlanRejected("invalid internationalized hostname") from exc
+    if len(normalized_host) > 253 or "." not in normalized_host:
+        raise EgressPlanRejected("hostname must be a public-style DNS name")
+    labels = normalized_host.split(".")
+    if any(
+        not label
+        or len(label) > 63
+        or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) is None
+        for label in labels
+    ):
+        raise EgressPlanRejected("invalid DNS hostname label")
+    try:
+        ipaddress.ip_address(normalized_host)
+    except ValueError:
+        pass
+    else:
+        raise EgressPlanRejected("IP literals are not accepted as hostnames")
     if isinstance(port, bool) or not isinstance(port, int) or port not in (80, 443):
         raise EgressPlanRejected("only ports 80 and 443 are permitted")
 
