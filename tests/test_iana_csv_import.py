@@ -73,6 +73,11 @@ class IanaCsvImportTests(unittest.TestCase):
         with self.assertRaises(SourceCSVError):
             normalize_iana_csv(raw, "ipv4")
 
+    def test_truncated_row_is_rejected_but_explicit_blank_flags_are_allowed(self):
+        raw = (HEADER + "8.8.8.0/24,Example,True\r\n").encode()
+        with self.assertRaises(SourceCSVError):
+            normalize_iana_csv(raw, "ipv4")
+
     def test_malformed_csv_quoting_is_rejected(self):
         raw = (HEADER + '"unterminated,Example,True,True\r\n').encode()
         with self.assertRaises(SourceCSVError):
