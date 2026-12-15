@@ -1,0 +1,127 @@
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.testclient import TestClient
+
+import app.api.browser_agent as browser_agent
+import app.api.core as core
+import app.task_store as task_store
+
+
+class FakePage:
+    url = "https://example.com/checkout"
+
+    def __init__(self):
+        self.clicked = []
+
+    def locator(self, selector):
+        page = self
+
+        class Locator:
+            @property
+            def first(self):
+                return self
+
+            async def click(self, timeout):
+                page.clicked.append((selector, timeout))
+
+        return Locator()
+
+    async def title(self):
+        return "Checkout"
+
+
+def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
+    monkeypatch.setattr(task_store, "DB_PATH", tmp_path / "api-browser.sqlite3")
+    task_store.init()
+    task_store.save({
+        "id": "task-api-browser",
+        "owner_id": "owner",
+        "created_at": "2026-12-16T00:00:00+00:00",
+        "updated_at": "2026-12-16T00:00:00+00:00",
+        "status": "RUNNING",
+        "permissions": {"browser_actions": True},
+        "approvals": [],
+    })
+
+    page = FakePage()
+    monkeypatch.setattr(browser_agent, "_SESSIONS", {
+        "api-session": {
+            "page": page,
+            "task_id": "task-api-browser",
+            "owner_id": "owner",
+            "action_lock": __import__("asyncio").Lock(),
+        }
+    })
+
+    identities = {
+        "owner-token": "owner",
+        "reviewer-token": "reviewer",
+        "attacker-token": "attacker",
+    }
+
+    def resolve_identity(authorization):
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, "Authentication required")
+        user_id = identities.get(authorization[7:])
+        if not user_id:
+            raise HTTPException(401, "Invalid or expired session")
+        return user_id
+
+    monkeypatch.setattr(core, "require_user", resolve_identity)
+
+    def browser_identity(authorization: str | None = Header(None)):
+        return resolve_identity(authorization)
+
+    app = FastAPI()
+    app.include_router(core.router)
+    app.include_router(browser_agent.router)
+    app.dependency_overrides[browser_agent.require_user] = browser_identity
+
+    with TestClient(app) as client:
+        request = client.post(
+            "/api/agent/browser/sessions/api-session/approval",
+            headers={"Authorization": "Bearer owner-token"},
+            json={
+                "action": "browser.click",
+                "selector": "#pay",
+                "approver_id": "reviewer",
+            },
+        )
+        assert request.status_code == 200, request.text
+        approval_id = request.json()["approval"]["id"]
+
+        denied = client.post(
+            f"/api/core/tasks/task-api-browser/approval/{approval_id}/grant",
+            headers={"Authorization": "Bearer attacker-token"},
+        )
+        assert denied.status_code == 403, denied.text
+
+        granted = client.post(
+            f"/api/core/tasks/task-api-browser/approval/{approval_id}/grant",
+            headers={"Authorization": "Bearer reviewer-token"},
+        )
+        assert granted.status_code == 200, granted.text
+        token = granted.json()["token"]
+
+        mismatched = client.post(
+            "/api/agent/browser/sessions/api-session/click",
+            headers={"Authorization": "Bearer owner-token"},
+            json={"selector": "#delete", "approval_token": token},
+        )
+        assert mismatched.status_code == 403, mismatched.text
+        assert page.clicked == []
+
+        executed = client.post(
+            "/api/agent/browser/sessions/api-session/click",
+            headers={"Authorization": "Bearer owner-token"},
+            json={"selector": "#pay", "approval_token": token},
+        )
+        assert executed.status_code == 200, executed.text
+        assert page.clicked and page.clicked[0][0] == "#pay"
+
+        replay = client.post(
+            "/api/agent/browser/sessions/api-session/click",
+            headers={"Authorization": "Bearer owner-token"},
+            json={"selector": "#pay", "approval_token": token},
+        )
+        assert replay.status_code == 403, replay.text
+        assert len(page.clicked) == 1
