@@ -6,6 +6,7 @@ answer set immediately before connecting and never resolves the hostname.
 from __future__ import annotations
 
 import ipaddress
+import math
 import socket
 import ssl
 from typing import Iterable
@@ -46,6 +47,8 @@ def open_pinned_tcp(
         raise PinnedConnectError("a pinned connection plan is required")
     if isinstance(plan.port, bool) or not isinstance(plan.port, int) or plan.port not in (80, 443):
         raise PinnedConnectError("only ports 80 and 443 are permitted")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise PinnedConnectError("timeout must be a finite positive number")
     decision = evaluate_answer_set(
         plan.approved_addresses, deny_networks=deny_networks, iana_registry=iana_registry
     )
@@ -72,6 +75,8 @@ def wrap_pinned_tls(sock: socket.socket, plan: PinnedConnectionPlan, context: ss
     """Wrap pinned TCP while retaining certificate and hostname verification."""
     if plan.port != 443 or not plan.tls_server_name:
         raise PinnedConnectError("TLS is only available for HTTPS plans")
+    if plan.tls_server_name != plan.hostname:
+        raise PinnedConnectError("TLS server name must match the validated plan hostname")
     if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
         raise PinnedConnectError("TLS context must verify certificates and hostnames")
     return context.wrap_socket(sock, server_hostname=plan.tls_server_name)
