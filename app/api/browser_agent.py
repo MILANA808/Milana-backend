@@ -84,7 +84,6 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         sid=secrets.token_urlsafe(32)
         _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
-@router.post("/sessions/{session_id}/navigate")
 def _action_binding(session_id: str, session: Dict[str, Any], action: str,
                     selector: str, text: str | None = None, submit: bool = False) -> Dict[str, Any]:
     """Bind consent to one task, browser session, page URL and exact UI payload."""
@@ -127,6 +126,7 @@ async def request_browser_approval(
     return {"ok": True, "approval": approval}
 
 
+@router.post("/sessions/{session_id}/navigate")
 async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
     session=await _session(session_id,user_id); page:Page=session["page"]; await page.goto(_safe_public_url(body.url),wait_until="domcontentloaded",timeout=30000); return {"ok":True,"url":page.url,"title":await page.title()}
 @router.post("/sessions/{session_id}/click")
