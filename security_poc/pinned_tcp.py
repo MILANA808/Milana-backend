@@ -11,7 +11,6 @@ import socket
 import ssl
 from typing import Iterable
 
-from .address_policy import evaluate_answer_set
 from .egress_contract import (
     EgressPlanRejected,
     PinnedConnectionPlan,
