@@ -25,8 +25,8 @@ Integration: `evaluate_answer_set(..., iana_registry=registry)` requires a non-e
 
 ## Source and compatibility policy
 
-- Python standard-library `ipaddress`; minimum Python version: 3.13.
-- Python documents `is_global` as based on the IANA IPv4/IPv6 Special-Purpose Address Registries. Python 3.13 corrected several false positives and false negatives.
+- Uses Python standard-library `ipaddress`. The repository CI for this revision ran under Python 3.11.18; this does not establish identical classification semantics across Python versions.
+- Python documents `is_global` as based on the IANA IPv4/IPv6 Special-Purpose Address Registries. Python 3.13 corrected several false positives and false negatives. Pin the runtime used by any deployment and run the address-policy suite on that exact version.
 - Registry sources:
   - https://www.iana.org/assignments/iana-ipv4-special-registry
   - https://www.iana.org/assignments/iana-ipv6-special-registry
