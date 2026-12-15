@@ -1,0 +1,25 @@
+name: AKSI Egress Contract Branch CI
+
+on:
+  push:
+    branches:
+      - aksi/dns-rebinding-model-0.1
+
+permissions:
+  contents: read
+
+jobs:
+  egress-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile security policy and tests
+        run: python -m compileall -q security_poc tests
+      - name: Run offline pinned-egress contract tests
+        run: python -m unittest tests.test_egress_contract -v
