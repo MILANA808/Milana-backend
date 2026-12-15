@@ -82,7 +82,7 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         pw=await async_playwright().start(); browser=await pw.chromium.launch(headless=body.headless); context=await browser.new_context(); page=await context.new_page()
         await page.route("**/*", _guard_browser_request)
         sid=secrets.token_urlsafe(32)
-        _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id}
+        _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id,"action_lock":asyncio.Lock()}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
 def _action_binding(session_id: str, session: Dict[str, Any], action: str,
                     selector: str, text: str | None = None, submit: bool = False) -> Dict[str, Any]:
@@ -112,31 +112,54 @@ async def request_browser_approval(
         raise HTTPException(400, "Click approval cannot include typing parameters")
     if body.action == "browser.type" and body.text is None:
         raise HTTPException(400, "Typing approval requires exact text")
-    binding = _action_binding(
-        session_id, session, body.action, body.selector, body.text, body.submit
-    )
-    approval = await create_approval(
-        session["task_id"],
-        body.action,
-        "Browser action with exact target and payload",
-        requester_id=user_id,
-        assigned_approver_id=body.approver_id,
-        binding=binding,
-    )
+    async with session["action_lock"]:
+        binding = _action_binding(
+            session_id, session, body.action, body.selector, body.text, body.submit
+        )
+        approval = await create_approval(
+            session["task_id"],
+            body.action,
+            "Browser action with exact target and payload",
+            requester_id=user_id,
+            assigned_approver_id=body.approver_id,
+            binding=binding,
+        )
     return {"ok": True, "approval": approval}
 
 
 @router.post("/sessions/{session_id}/navigate")
 async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); page:Page=session["page"]; await page.goto(_safe_public_url(body.url),wait_until="domcontentloaded",timeout=30000); return {"ok":True,"url":page.url,"title":await page.title()}
+    session = await _session(session_id, user_id)
+    async with session["action_lock"]:
+        page: Page = session["page"]
+        await page.goto(_safe_public_url(body.url), wait_until="domcontentloaded", timeout=30000)
+        return {"ok": True, "url": page.url, "title": await page.title()}
 @router.post("/sessions/{session_id}/click")
 async def click(session_id:str,body:ClickRequest,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); await consume_approval(session["task_id"], body.approval_token, "browser.click", binding=_action_binding(session_id, session, "browser.click", body.selector)); page:Page=session["page"]; await page.locator(body.selector).first.click(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title()}
+    session = await _session(session_id, user_id)
+    async with session["action_lock"]:
+        binding = _action_binding(session_id, session, "browser.click", body.selector)
+        await consume_approval(
+            session["task_id"], body.approval_token, "browser.click", binding=binding
+        )
+        page: Page = session["page"]
+        await page.locator(body.selector).first.click(timeout=15000)
+        return {"ok": True, "url": page.url, "title": await page.title()}
 @router.post("/sessions/{session_id}/type")
 async def type_text(session_id:str,body:TypeRequest,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); await consume_approval(session["task_id"], body.approval_token, "browser.type", binding=_action_binding(session_id, session, "browser.type", body.selector, body.text, body.submit)); page:Page=session["page"]; await page.locator(body.selector).first.fill(body.text,timeout=15000)
-    if body.submit: await page.locator(body.selector).first.press("Enter")
-    return {"ok":True,"url":page.url,"title":await page.title()}
+    session = await _session(session_id, user_id)
+    async with session["action_lock"]:
+        binding = _action_binding(
+            session_id, session, "browser.type", body.selector, body.text, body.submit
+        )
+        await consume_approval(
+            session["task_id"], body.approval_token, "browser.type", binding=binding
+        )
+        page: Page = session["page"]
+        await page.locator(body.selector).first.fill(body.text, timeout=15000)
+        if body.submit:
+            await page.locator(body.selector).first.press("Enter")
+        return {"ok": True, "url": page.url, "title": await page.title()}
 @router.get("/sessions/{session_id}/read")
 async def read_page(session_id:str,user_id:str=Depends(require_user)):
     session=await _session(session_id,user_id); page:Page=session["page"]; text=await page.locator("body").inner_text(timeout=15000); return {"ok":True,"url":page.url,"title":await page.title(),"text":text[:30000]}
@@ -145,4 +168,10 @@ async def screenshot(session_id:str,user_id:str=Depends(require_user)):
     session=await _session(session_id,user_id); page:Page=session["page"]; data=await page.screenshot(type="png"); import base64; return {"ok":True,"url":page.url,"png_base64":base64.b64encode(data).decode("ascii")}
 @router.delete("/sessions/{session_id}")
 async def close_browser_session(session_id:str,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); await session["context"].close(); await session["browser"].close(); await session["pw"].stop(); _SESSIONS.pop(session_id,None); return {"ok":True,"status":"CLOSED"}
+    session = await _session(session_id, user_id)
+    async with session["action_lock"]:
+        await session["context"].close()
+        await session["browser"].close()
+        await session["pw"].stop()
+        _SESSIONS.pop(session_id, None)
+    return {"ok": True, "status": "CLOSED"}
