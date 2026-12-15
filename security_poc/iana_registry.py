@@ -1,0 +1,116 @@
+"""Strict parser for IANA special-purpose IPv4/IPv6 CSV snapshots.
+
+This module performs no network access. Callers must supply the exact CSV bytes
+or text obtained and independently versioned by the application.
+"""
+from __future__ import annotations
+
+import csv
+import ipaddress
+import io
+import re
+from dataclasses import dataclass
+from typing import Iterable
+
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+_REQUIRED_COLUMNS = {"Address Block", "Destination", "Globally Reachable"}
+_BOOL = re.compile(r"^(true|false)(?:\\s*\\[\\d+\\])?$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RegistryEntry:
+    network: IPNetwork
+    destination: bool
+    globally_reachable: bool
+
+
+@dataclass(frozen=True)
+class IanaDecision:
+    matched: bool
+    allowed: bool
+    network: str | None
+    reason: str
+
+
+class RegistryFormatError(ValueError):
+    """Raised when a registry snapshot is incomplete or ambiguous."""
+
+
+def _registry_bool(value: str | None) -> bool:
+    if value is None:
+        return False
+    match = _BOOL.fullmatch(value.strip())
+    return bool(match and match.group(1).lower() == "true")
+
+
+def _parse_blocks(value: str) -> Iterable[IPNetwork]:
+    # Some IANA cells contain multiple comma-separated prefixes.
+    for item in value.split(","):
+        item = item.strip()
+        if not item:
+            raise RegistryFormatError("empty address block")
+        try:
+            yield ipaddress.ip_network(item, strict=True)
+        except ValueError as exc:
+            raise RegistryFormatError(f"invalid address block: {item}") from exc
+
+
+@dataclass(frozen=True)
+class IanaSpecialPurposeRegistry:
+    entries: tuple[RegistryEntry, ...]
+
+    @classmethod
+    def from_csv(cls, content: str) -> "IanaSpecialPurposeRegistry":
+        if not isinstance(content, str) or not content.strip():
+            raise RegistryFormatError("empty registry snapshot")
+        reader = csv.DictReader(io.StringIO(content))
+        if reader.fieldnames is None or not _REQUIRED_COLUMNS.issubset(reader.fieldnames):
+            raise RegistryFormatError("required IANA CSV columns are missing")
+
+        entries: dict[tuple[int, int, int], RegistryEntry] = {}
+        for row_number, row in enumerate(reader, start=2):
+            block = (row.get("Address Block") or "").strip()
+            if not block:
+                # Blank rows are not valid registry records; fail closed.
+                raise RegistryFormatError(f"missing Address Block at row {row_number}")
+            destination = _registry_bool(row.get("Destination"))
+            globally_reachable = _registry_bool(row.get("Globally Reachable"))
+            for network in _parse_blocks(block):
+                key = (network.version, int(network.network_address), network.prefixlen)
+                entry = RegistryEntry(network, destination, globally_reachable)
+                previous = entries.get(key)
+                if previous is not None and previous != entry:
+                    raise RegistryFormatError(f"conflicting duplicate prefix: {network}")
+                entries[key] = entry
+
+        if not entries:
+            raise RegistryFormatError("registry contains no address blocks")
+        ordered = tuple(sorted(
+            entries.values(),
+            key=lambda entry: (entry.network.version, int(entry.network.network_address), entry.network.prefixlen),
+        ))
+        return cls(ordered)
+
+    def evaluate(self, address: str | IPAddress) -> IanaDecision:
+        try:
+            parsed = ipaddress.ip_address(address) if isinstance(address, str) else address
+        except ValueError:
+            return IanaDecision(False, False, None, "invalid_address")
+
+        matches = [
+            entry for entry in self.entries
+            if entry.network.version == parsed.version and parsed in entry.network
+        ]
+        if not matches:
+            return IanaDecision(False, False, None, "not_listed")
+        # Longest-prefix match: a more-specific registration overrides its parent.
+        entry = max(matches, key=lambda item: item.network.prefixlen)
+        allowed = entry.destination and entry.globally_reachable
+        return IanaDecision(
+            True,
+            allowed,
+            str(entry.network),
+            "globally_reachable" if allowed else "not_globally_reachable",
+        )
