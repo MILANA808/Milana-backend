@@ -15,7 +15,7 @@ HEADER = "Address Block,Name,Destination,Globally Reachable\r\n"
 IPV4 = (
     HEADER
     + "8.8.8.0/24,Example,True,True\r\n"
-    + "192.88.99.0/24,Deprecated,,,\r\n"
+    + "192.88.99.0/24,Deprecated,,\r\n"
     + "192.88.99.2/32,Specific,True,False\r\n"
 ).encode()
 IPV6 = (
