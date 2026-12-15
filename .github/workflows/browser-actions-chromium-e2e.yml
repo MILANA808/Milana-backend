@@ -38,4 +38,5 @@ jobs:
         env:
           PYTHONPATH: .
           AKSI_TASK_DB: /tmp/aksi-browser-e2e.sqlite3
+          AKSI_RUN_CHROMIUM_E2E: "1"
         run: pytest -q tests/test_browser_action_playwright_e2e.py
