@@ -95,6 +95,11 @@ class IanaRegistryTests(unittest.TestCase):
         with self.assertRaises(RegistryFormatError):
             IanaSpecialPurposeRegistry.from_csv(csv_text)
 
+    def test_malformed_csv_quoting_fails_closed(self):
+        csv_text = 'Address Block,Destination,Globally Reachable\n"8.8.8.0/24,True,True\n'
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
     def test_conflicting_duplicate_prefix_fails_closed(self):
         csv_text = """Address Block,Destination,Globally Reachable
 8.8.8.0/24,True,True
