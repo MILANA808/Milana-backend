@@ -95,7 +95,7 @@ class IanaSpecialPurposeRegistry:
     def evaluate(self, address: str | IPAddress) -> IanaDecision:
         try:
             parsed = ipaddress.ip_address(address) if isinstance(address, str) else address
-        except ValueError:
+        except (TypeError, ValueError):
             return IanaDecision(False, False, None, "invalid_address")
 
         matches = [
