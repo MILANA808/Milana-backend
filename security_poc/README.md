@@ -14,7 +14,7 @@ The policy rejects an entire answer set if it is empty, malformed, contains any 
 
 `security_poc/iana_registry.py` adds an offline CSV parser for the IANA IPv4/IPv6 Special-Purpose Address Registries. It:
 - requires the `Address Block`, `Destination`, and `Globally Reachable` columns;
-- treats missing, unknown, or malformed boolean values as false;
+- treats blank fields and explicit IANA `N/A` values as false; rejects unknown or malformed boolean values with a parse error;
 - accepts IANA boolean footnote suffixes such as `True [1]`;
 - supports a quoted CSV cell containing multiple comma-separated prefixes;
 - rejects malformed prefixes and conflicting duplicate records;
