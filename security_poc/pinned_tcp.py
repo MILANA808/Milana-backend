@@ -1,46 +1,64 @@
 """Literal-IP TCP connector for an already validated pinned plan.
 
-The planner validates the complete DNS answer set. This module never resolves
-the hostname: it creates an address-family-specific socket and connects using
-the plan literal IP. Hostname is used only for TLS SNI by the TLS wrapper.
+The planner validates DNS answers. This connector revalidates the supplied
+answer set immediately before connecting and never resolves the hostname.
 """
 from __future__ import annotations
 
 import ipaddress
 import socket
 import ssl
+from typing import Iterable
 
+from .address_policy import evaluate_answer_set
 from .egress_contract import PinnedConnectionPlan, connected_peer_matches_plan
+from .iana_registry import IanaSpecialPurposeRegistry
 
 
 class PinnedConnectError(ConnectionError):
     """Raised when a pinned connection cannot be established safely."""
 
 
-def open_pinned_tcp(plan: PinnedConnectionPlan, *, timeout: float = 5.0) -> socket.socket:
-    """Connect to the literal approved IP, then verify the observed peer.
-
-    The caller must obtain plan from build_pinned_connection_plan using a
-    trusted resolver and current address policy. This function performs no DNS
-    lookup and refuses a connect_ip not present in the approved answer tuple.
-    """
-    if not isinstance(plan, PinnedConnectionPlan):
-        raise PinnedConnectError("a validated pinned connection plan is required")
-    if isinstance(plan.port, bool) or not isinstance(plan.port, int) or plan.port not in (80, 443):
-        raise PinnedConnectError("only ports 80 and 443 are permitted")
-    try:
-        address = ipaddress.ip_address(plan.connect_ip)
-        approved = {ipaddress.ip_address(item) for item in plan.approved_addresses}
-    except (TypeError, ValueError) as exc:
-        raise PinnedConnectError("invalid pinned IP address") from exc
-    if address not in approved:
-        raise PinnedConnectError("connect IP is not in the approved answer set")
-    family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+def _dial_literal_ip(address: str, port: int, timeout: float) -> socket.socket:
+    """Low-level literal-IP dial; private so policy callers use open_pinned_tcp."""
+    parsed = ipaddress.ip_address(address)
+    family = socket.AF_INET6 if parsed.version == 6 else socket.AF_INET
     sock = socket.socket(family, socket.SOCK_STREAM)
     try:
         sock.settimeout(timeout)
-        target = (str(address), plan.port, 0, 0) if family == socket.AF_INET6 else (str(address), plan.port)
+        target = (str(parsed), port, 0, 0) if family == socket.AF_INET6 else (str(parsed), port)
         sock.connect(target)
+        return sock
+    except Exception:
+        sock.close()
+        raise
+
+
+def open_pinned_tcp(
+    plan: PinnedConnectionPlan,
+    *,
+    iana_registry: IanaSpecialPurposeRegistry,
+    deny_networks: Iterable[str] = (),
+    timeout: float = 5.0,
+) -> socket.socket:
+    """Revalidate plan addresses, dial only its literal IP, then audit peer."""
+    if not isinstance(plan, PinnedConnectionPlan):
+        raise PinnedConnectError("a pinned connection plan is required")
+    if isinstance(plan.port, bool) or not isinstance(plan.port, int) or plan.port not in (80, 443):
+        raise PinnedConnectError("only ports 80 and 443 are permitted")
+    decision = evaluate_answer_set(
+        plan.approved_addresses, deny_networks=deny_networks, iana_registry=iana_registry
+    )
+    if not decision.allowed or not decision.normalized_addresses:
+        raise PinnedConnectError("approved address set failed revalidation")
+    try:
+        address = ipaddress.ip_address(plan.connect_ip)
+    except (TypeError, ValueError) as exc:
+        raise PinnedConnectError("invalid pinned IP address") from exc
+    if str(address) not in decision.normalized_addresses:
+        raise PinnedConnectError("connect IP is not in the approved answer set")
+    sock = _dial_literal_ip(str(address), plan.port, timeout)
+    try:
         peer = sock.getpeername()[0]
         if not connected_peer_matches_plan(plan, peer):
             raise PinnedConnectError("connected peer differs from pinned IP")
