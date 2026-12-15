@@ -1,6 +1,16 @@
 import unittest
 
 from security_poc.address_policy import evaluate_answer_set
+from security_poc.iana_registry import IanaSpecialPurposeRegistry
+
+
+IANA_FIXTURE = """Address Block,Name,Destination,Globally Reachable
+192.88.99.0/24,Deprecated relay,,
+192.88.99.2/32,Special anycast,True,False
+198.51.100.0/24,Documentation,False,False
+8.8.8.0/24,Example public block,True,True
+"192.0.0.170/32, 192.0.0.171/32",NAT64 discovery,False,False
+"""
 
 
 class AddressPolicyTests(unittest.TestCase):
@@ -71,6 +81,34 @@ class AddressPolicyTests(unittest.TestCase):
         result = evaluate_answer_set(["5f00::1"])
         self.assertFalse(result.allowed)
         self.assertEqual(result.reason, "iana_non_global_special_range")
+
+    def test_registry_most_specific_non_global_record_denies(self):
+        registry = IanaSpecialPurposeRegistry.from_csv(IANA_FIXTURE)
+        result = evaluate_answer_set(["192.88.99.2"], iana_registry=registry)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "iana_registry_denied")
+
+    def test_registry_unflagged_parent_record_denies(self):
+        registry = IanaSpecialPurposeRegistry.from_csv(IANA_FIXTURE)
+        result = evaluate_answer_set(["192.88.99.3"], iana_registry=registry)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "iana_registry_denied")
+
+    def test_registry_positive_special_record_can_pass(self):
+        registry = IanaSpecialPurposeRegistry.from_csv(IANA_FIXTURE)
+        result = evaluate_answer_set(["8.8.8.8"], iana_registry=registry)
+        self.assertTrue(result.allowed)
+
+    def test_registry_unlisted_global_address_uses_base_policy(self):
+        registry = IanaSpecialPurposeRegistry.from_csv(IANA_FIXTURE)
+        result = evaluate_answer_set(["1.1.1.1"], iana_registry=registry)
+        self.assertTrue(result.allowed)
+
+    def test_registry_does_not_override_base_non_global_denial(self):
+        registry = IanaSpecialPurposeRegistry.from_csv(IANA_FIXTURE)
+        result = evaluate_answer_set(["192.0.2.1"], iana_registry=registry)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason, "non_global_address")
 
 
 if __name__ == "__main__":
