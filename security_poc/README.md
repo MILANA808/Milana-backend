@@ -51,7 +51,7 @@ No third-party packages are required.
 
 ## Chromium direct-egress isolation smoke test
 
-`tests/fixtures/network-isolation.Dockerfile` builds a separate minimal Playwright/Chromium test image. CI runs it with Docker `--network none`, drops Linux capabilities, and applies process/memory limits. Inside that network namespace the test asserts that only the loopback interface exists and that a TCP connection to the reserved documentation address `192.0.2.1` has no route.
+`tests/fixtures/network-isolation.Dockerfile` builds a separate minimal Playwright/Chromium test image. CI runs all three Chromium suites (HTTP/HTTPS/CONNECT, DNS rebinding, and explicit proxy-bypass denial) inside this image with Docker `--network none`, drops Linux capabilities, and applies process/memory limits. Browser installation and its OS dependencies happen during image build on Debian; the test container itself has no external network. Inside that network namespace the test asserts that only the loopback interface exists and that a TCP connection to the reserved documentation address `192.0.2.1` has no route.
 
 The isolated container job runs both the direct-egress bypass test and the DNS-wire rebinding integration test. The Chromium test first proves that the configured loopback HTTP proxy is reachable. It then configures an explicit proxy-bypass exception for `192.0.2.1` and attempts a direct navigation to that reserved TEST-NET address. The navigation must fail and the proxy must record no request for the bypassed target. No public third-party host is contacted.
 
