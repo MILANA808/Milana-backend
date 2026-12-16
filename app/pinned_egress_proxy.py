@@ -20,7 +20,7 @@ from security_poc.pinned_tcp import open_pinned_tcp
 
 
 def load_default_registry() -> IanaSpecialPurposeRegistry:
-    data = Path(__file__).resolve().parents[2] / "security_poc" / "data"
+    data = Path(__file__).resolve().parents[1] / "security_poc" / "data"
     return IanaSpecialPurposeRegistry.from_csv_snapshots(
         (data / "iana-ipv4-special-registry.csv").read_text(encoding="utf-8"),
         (data / "iana-ipv6-special-registry.csv").read_text(encoding="utf-8"),
