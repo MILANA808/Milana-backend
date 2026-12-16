@@ -21,11 +21,14 @@ The unit tests establish that the pure planner rejects unsafe answer sets and th
 
 These tests use a deterministic in-memory resolver fixture; they do **not** send DNS wire queries or validate a DNS server, resolver cache, TTL, CNAME processing, or actual Chromium-to-resolver integration. They **do not** demonstrate that Chromium, Envoy, a proxy, or a host network actually follows this contract. The peer comparison is post-connect detection and cannot undo a connection that already escaped. A real connector must pin the literal IP before opening the socket, while preserving TLS SNI/HTTP Host, and network policy must prevent direct browser egress.
 
-A real integration test remains required for:
+A narrow local UDP DNS-wire + Chromium proxy test has now been added. The proxy itself sends real A and AAAA DNS datagrams to a controlled loopback DNS server for each HTTP request. The first scripted A answer is 127.0.0.1 (permitted only by the fixture's exact test allowlist); the next is 10.0.0.7 and is rejected before the proxy opens an upstream connection. This validates the fixture's DNS protocol exchange and per-request re-resolution, not the OS resolver used by Chromium.
+
+A broader integration test remains required for:
 - actual Chromium through the chosen proxy;
-- resolver answer changes between resolution and connection;
+- actual resolver answer changes between validation and connection, including TTL/cache/CNAME and concurrent DNS races;
 - redirects, CONNECT, WebSockets, IPv4/IPv6 and literal IP URLs;
 - direct egress denial at the workload/network boundary;
+- production-grade resolver authenticity, DNSSEC policy, and cache isolation;
 - proxy outage and fail-closed behavior.
 
 Run:
