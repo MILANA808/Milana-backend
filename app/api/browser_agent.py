@@ -4,7 +4,7 @@ Provides an explicit, permission-gated browser session for navigation and UI act
 UI-mutating actions require a task-scoped, one-time approval token.
 """
 from __future__ import annotations
-import asyncio, ipaddress, secrets, socket
+import asyncio, secrets
 from typing import Any, Dict
 from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +16,7 @@ except ImportError:
 from app.task_store import get as load_task
 from app.approval import consume_approval
 from app.api.route_auth import require_user, require_task_owner
+from app.pinned_egress_proxy import PinnedEgressProxy
 router=APIRouter(prefix="/api/agent/browser",tags=["AKSI Browser"])
 _SESSIONS:Dict[str,Dict[str,Any]]={}; _LOCK=asyncio.Lock()
 class BrowserCreate(BaseModel):
@@ -24,15 +25,18 @@ class NavigateRequest(BaseModel): url:str=Field(min_length=8,max_length=4096)
 class ClickRequest(BaseModel): selector:str=Field(min_length=1,max_length=1000); approval_token:str=Field(min_length=16,max_length=200)
 class TypeRequest(BaseModel): selector:str=Field(min_length=1,max_length=1000); text:str=Field(max_length=10000); submit:bool=False; approval_token:str=Field(min_length=16,max_length=200)
 def _safe_public_url(url:str)->str:
+    """Validate URL syntax only; destination IP policy is enforced at proxy connect time."""
     parsed=urlparse(url)
-    if parsed.scheme not in {"http","https"} or not parsed.hostname or parsed.username or parsed.password: raise HTTPException(400,"Only public http(s) URLs without embedded credentials are allowed")
+    if parsed.scheme not in {"http","https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise HTTPException(400,"Only public http(s) URLs without embedded credentials are allowed")
     host=parsed.hostname.lower().rstrip(".")
-    if host in {"localhost","localhost.localdomain"} or host.endswith(".local"): raise HTTPException(403,"Local/internal hosts are blocked")
+    if host in {"localhost","localhost.localdomain"} or host.endswith(".local"):
+        raise HTTPException(403,"Local/internal hosts are blocked")
     try:
-        addresses=socket.getaddrinfo(host,parsed.port or (443 if parsed.scheme=="https" else 80),type=socket.SOCK_STREAM)
-        for item in addresses:
-            if not ipaddress.ip_address(item[4][0]).is_global: raise HTTPException(403,"Private, loopback and link-local addresses are blocked")
-    except socket.gaierror as exc: raise HTTPException(400,f"Unable to resolve host: {exc}") from exc
+        if parsed.port is not None and parsed.port not in {80,443}:
+            raise HTTPException(403,"Only ports 80 and 443 are allowed")
+    except ValueError as exc:
+        raise HTTPException(400,"Invalid URL port") from exc
     return url
 
 async def _guard_browser_request(route, request) -> None:
@@ -63,10 +67,25 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         raise HTTPException(403,"Task does not grant browser_actions permission")
     if async_playwright is None: raise HTTPException(503,"Playwright is not installed")
     async with _LOCK:
-        pw=await async_playwright().start(); browser=await pw.chromium.launch(headless=body.headless); context=await browser.new_context(); page=await context.new_page()
-        await page.route("**/*", _guard_browser_request)
-        sid=secrets.token_urlsafe(32)
-        _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id}
+        proxy=PinnedEgressProxy().start()
+        pw=None
+        try:
+            pw=await async_playwright().start()
+            browser=await pw.chromium.launch(
+                headless=body.headless,
+                proxy={"server":proxy.url,"bypass":""},
+                args=["--no-sandbox","--disable-quic","--dns-prefetch-disable","--force-webrtc-ip-handling-policy=disable_non_proxied_udp","--proxy-bypass-list=<-loopback>"],
+            )
+            context=await browser.new_context()
+            page=await context.new_page()
+            await page.route("**/*", _guard_browser_request)
+            sid=secrets.token_urlsafe(32)
+            _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"proxy":proxy,"task_id":body.task_id,"owner_id":user_id}
+        except Exception:
+            proxy.close()
+            if pw is not None:
+                await pw.stop()
+            raise
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
 @router.post("/sessions/{session_id}/navigate")
 async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
@@ -87,4 +106,9 @@ async def screenshot(session_id:str,user_id:str=Depends(require_user)):
     session=await _session(session_id,user_id); page:Page=session["page"]; data=await page.screenshot(type="png"); import base64; return {"ok":True,"url":page.url,"png_base64":base64.b64encode(data).decode("ascii")}
 @router.delete("/sessions/{session_id}")
 async def close_browser_session(session_id:str,user_id:str=Depends(require_user)):
-    session=await _session(session_id,user_id); await session["context"].close(); await session["browser"].close(); await session["pw"].stop(); _SESSIONS.pop(session_id,None); return {"ok":True,"status":"CLOSED"}
+    session=await _session(session_id,user_id);
+    try:
+        await session["context"].close(); await session["browser"].close(); await session["pw"].stop()
+    finally:
+        session["proxy"].close(); _SESSIONS.pop(session_id,None)
+    return {"ok":True,"status":"CLOSED"}
