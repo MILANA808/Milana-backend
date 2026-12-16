@@ -238,10 +238,10 @@ def main():
                     reviewer.locator("#password").fill(PASSWORD)
                     reviewer.locator("#login").click()
                     reviewer.wait_for_function(
-                        "() => document.querySelector('#authStatus').textContent.includes('Согласующий:')"
+                        "() => document.querySelector('#authStatus').textContent.includes('Вход выполнен:')"
                     )
                     # The assigned reviewer ID is the ID returned by the real login.
-                    reviewer_id = reviewer.evaluate("document.querySelector('#authStatus').textContent.split('·').pop().trim()")
+                    reviewer_id = reviewer.evaluate("document.querySelector('#authStatus').textContent.split('·').pop().replace(/^ID\\s*/, '').trim()")
                     owner.locator("#assignedApproverId").fill(reviewer_id)
                     owner.locator("#browserSelector").fill("#pay")
 
