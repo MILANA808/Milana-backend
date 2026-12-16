@@ -56,8 +56,9 @@ No third-party packages are required.
 The scripted DNS server returns:
 1. First resolution: A = `127.0.0.1`, AAAA = no records. The test-only proxy explicitly permits this exact loopback address and connects to a disposable local HTTP upstream using the returned literal IP.
 2. Second resolution of the same hostname: A = `10.0.0.7`, AAAA = no records. The proxy rejects the complete answer set and returns HTTP 403 before opening an upstream connection.
+3. Third resolution: A = `127.0.0.1` and AAAA = `fd00::7`. The proxy rejects the mixed answer set as a whole before opening an upstream connection.
 
-The test asserts two real UDP A queries and two real UDP AAAA queries, two distinct answer sets, successful first local connection, and denial of the second connection. This validates the fixture's DNS wire exchange and per-request resolution behavior.
+The test asserts three real UDP A queries and three real UDP AAAA queries, the public/private answer change, rejection of a mixed A/AAAA set, exactly one successful local upstream connection, and denial of both unsafe requests. This validates the fixture's DNS wire exchange and per-request resolution behavior.
 
 **Scope limits:** Chromium sends HTTP to the proxy; the proxy, not Chromium's OS resolver, sends DNS wire queries to the controlled DNS server. The loopback allow rule is an explicit test-only exception and must never be copied into production policy. This is not a production resolver, Envoy integration, DNSSEC validation, TTL/cache/CNAME test, TLS/CONNECT test, or OS-level egress-isolation proof. It demonstrates that this specific proxy fixture revalidates a real UDP DNS answer set on each request and refuses the scripted private address before connecting.
 
