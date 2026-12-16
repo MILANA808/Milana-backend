@@ -99,7 +99,7 @@ class ChromiumProxyContractTests(unittest.TestCase):
                 args=["--no-sandbox", "--disable-quic", "--proxy-bypass-list=<-loopback>"],
             )
         except Exception:
-            cls._playwright_context.stop()
+            cls.playwright.stop()
             raise
 
     @classmethod
@@ -107,7 +107,7 @@ class ChromiumProxyContractTests(unittest.TestCase):
         if hasattr(cls, "browser"):
             cls.browser.close()
         if hasattr(cls, "_playwright_context"):
-            cls._playwright_context.stop()
+            cls.playwright.stop()
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(prefix="aksi-proxy-test-")
