@@ -57,7 +57,7 @@ The isolated container job runs both the direct-egress bypass test and the DNS-w
 
 This is evidence that the disposable test container has no non-loopback network interface and that Chromium cannot reach the reserved test address through a direct bypass in that namespace. It does **not** prove production host firewall policy, isolation of a real browser deployment, proxy-to-upstream egress, Envoy behavior, or a full default-deny deployment topology. The proxy and browser run in the same container for this test; the local loopback services remain mutually reachable.
 
-CI builds the isolated image from the pinned Playwright Python package version declared in `tests/fixtures/network-isolation.Dockerfile`; the base OS image and apt packages are not pinned by digest, so this is not yet a bit-for-bit reproducible image build.
+CI builds the isolated image from the pinned Playwright 1.61.0 package version declared in `tests/fixtures/network-isolation.Dockerfile`; the base OS image and apt packages are not pinned by digest, so this is not yet a bit-for-bit reproducible image build.
 
 ## Local DNS wire-protocol rebinding integration
 
