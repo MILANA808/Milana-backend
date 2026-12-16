@@ -36,3 +36,11 @@ jobs:
         env:
           AKSI_RUN_CHROMIUM_PROXY_TESTS: "1"
         run: PYTHONPATH=. python -m unittest tests.test_chromium_proxy_contract tests.test_chromium_dns_rebinding -v
+      - name: Build network-isolated Chromium test image
+        run: docker build --pull -f tests/fixtures/network-isolation.Dockerfile -t aksi-chromium-network-isolation:test .
+      - name: Verify direct egress is unavailable inside isolated namespace
+        run: |
+          docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
+            --pids-limit=256 --memory=2g --shm-size=1g \
+            -e AKSI_NETWORK_ISOLATION_REQUIRED=1 \
+            aksi-chromium-network-isolation:test
