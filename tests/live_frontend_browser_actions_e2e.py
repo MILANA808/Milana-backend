@@ -235,9 +235,7 @@ def main():
                     reviewer.wait_for_function(
                         "() => document.querySelector('#authStatus').textContent.includes('Согласующий:')"
                     )
-                    reviewer_id = reviewer.evaluate("window.__aksi_unused || ''")
-                    # The assigned reviewer ID comes from the actual login response
-                    # and is independently read from the authenticated UI session.
+                    # The assigned reviewer ID is the ID returned by the real login.
                     reviewer_id = reviewer.evaluate("document.querySelector('#authStatus').textContent.split('·').pop().trim()")
                     owner.locator("#assignedApproverId").fill(reviewer_id)
                     owner.locator("#browserSelector").fill("#pay")
@@ -262,7 +260,7 @@ def main():
                     # the real server record and cannot grant a revoked request.
                     owner.locator("#cancelApproval").click()
                     owner.wait_for_function(
-                        "() => document.querySelector('#browserOut').textContent.includes('Нет ожидающих')"
+                        "() => document.querySelector('#approvalDetails').textContent.includes('Нет ожидающих')"
                     )
                     reviewer.locator("#load").click()
                     reviewer.wait_for_function(
@@ -348,24 +346,12 @@ def main():
                         lambda: httpx.get(FRONTEND_ORIGIN + "/__aksi_test_state__", timeout=2).json()["clicks"] == 1,
                         "The live browser target was not clicked exactly once",
                     )
-                    final_record = httpx.get(
-                        BACKEND_ORIGIN + f"/api/core/tasks/{TASK_ID}/approval/{second_id}",
-                        headers={"Authorization": "Bearer " + reviewer.evaluate("window.__unused || ''")},
-                        timeout=5,
+                    reviewer.locator("#load").click()
+                    reviewer.wait_for_function(
+                        "() => document.querySelector('#details').textContent.includes('CONSUMED')"
                     )
-                    # The reviewer UI remains the authenticated source of truth;
-                    # fetch the status through its real page context below.
-                    final_status = reviewer.evaluate(
-                        """async ({taskId, approvalId}) => {
-                          const response = await fetch(
-                            '/api/core/tasks/' + encodeURIComponent(taskId) + '/approval/' + encodeURIComponent(approvalId),
-                            {headers: {Authorization: 'Bearer ' + window.__aksiApproverToken}}
-                          );
-                          return response.status;
-                        }""",
-                        {"taskId": TASK_ID, "approvalId": second_id},
-                    ) if False else None
-                    assert final_record.status_code in {401, 404}, "No raw reviewer token may be read from page internals"
+                    final_record = json.loads(reviewer.locator("#details").inner_text())
+                    assert final_record["status"] == "CONSUMED"
                     print(
                         "PASS: two isolated Chromium contexts + live FastAPI/SQLite auth and approvals; "
                         "pending revocation; URL and visible-label tamper rejection; concurrent duplicate "
