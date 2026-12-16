@@ -91,7 +91,7 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id,"action_lock":asyncio.Lock()}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
 _TARGET_INTENT_EXPRESSION = r"""(el) => {
-    const normalize = (value) => String(value || "").normalize("NFC").replace(/\\s+/g, " ").trim();
+    const normalize = (value) => String(value || "").normalize("NFC").replace(/\s+/g, " ").trim();
     const visible = (node) => {
         const style = getComputedStyle(node);
         const rect = node.getBoundingClientRect();
@@ -173,7 +173,7 @@ async def _click_if_target_intent_unchanged(page: Page, selector: str,
                                             expected: Dict[str, Any]) -> None:
     """Compare the exact DOM snapshot and dispatch click in one synchronous page task."""
     expression = r"""(el, expected) => {
-        const normalize = (value) => String(value || "").normalize("NFC").replace(/\\s+/g, " ").trim();
+        const normalize = (value) => String(value || "").normalize("NFC").replace(/\s+/g, " ").trim();
         const visible = (node) => {
             const style = getComputedStyle(node);
             const rect = node.getBoundingClientRect();
