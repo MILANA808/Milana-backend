@@ -71,14 +71,20 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             base = f"/api/agent/browser/sessions/{session_id}"
             session = browser_agent._SESSIONS[session_id]
             page = session["page"]
-            await page.set_content("""
-              <!doctype html>
-              <html><body>
-                <button id="pay" onclick="document.querySelector('#status').textContent='clicked'">Pay</button>
-                <button id="delete" onclick="document.querySelector('#status').textContent='deleted'">Delete</button>
-                <output id="status">waiting</output>
-              </body></html>
-            """)
+            # This page-level fixture route serves a local deterministic target page;
+            # it does not mock any FastAPI endpoint or approval response.
+            await page.route(
+                "https://aksi-e2e.invalid/**",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="text/html",
+                    body="""<!doctype html><html><body>
+                    <main id="checkout"><button id="pay" onclick="window.clickCount += 1; document.querySelector('#status').textContent='clicked'">Pay</button>
+                    <button id="delete">Delete</button><output id="status">waiting</output>
+                    <script>window.clickCount = 0;</script></main></body></html>""",
+                ),
+            )
+            await page.goto("https://aksi-e2e.invalid/checkout")
 
             requested = await client.post(
                 f"{base}/approval",
@@ -136,6 +142,27 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             assert tampered.status_code == 403, tampered.text
             assert await page.locator("#status").inner_text() == "waiting"
 
+            # A URL change after reviewer consent invalidates the approval.
+            await page.evaluate("history.pushState({}, '', '/changed-checkout')")
+            changed_url = await client.post(
+                f"{base}/click",
+                headers=owner,
+                json={"selector": "#pay", "approval_token": token},
+            )
+            assert changed_url.status_code == 403, changed_url.text
+            await page.evaluate("history.replaceState({}, '', '/checkout')")
+
+            # A visible-label change with the same selector also invalidates it.
+            await page.locator("#pay").evaluate("(el) => { el.textContent = 'Transfer'; }")
+            changed_text = await client.post(
+                f"{base}/click",
+                headers=owner,
+                json={"selector": "#pay", "approval_token": token},
+            )
+            assert changed_text.status_code == 403, changed_text.text
+            assert await page.locator("#status").inner_text() == "waiting"
+            await page.locator("#pay").evaluate("(el) => { el.textContent = 'Pay'; }")
+
             executed = await client.post(
                 f"{base}/click",
                 headers=owner,
@@ -143,6 +170,7 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             )
             assert executed.status_code == 200, executed.text
             assert await page.locator("#status").inner_text() == "clicked"
+            assert await page.evaluate("window.clickCount") == 1
 
             replay = await client.post(
                 f"{base}/click",
@@ -185,6 +213,38 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             )
             assert revoked_execution.status_code == 403, revoked_execution.text
             assert await page.locator("#status").inner_text() == "clicked"
+
+            # Two simultaneous requests with one freshly granted token must
+            # produce exactly one click and one rejected replay.
+            third_requested = await client.post(
+                f"{base}/approval",
+                headers=owner,
+                json={
+                    "action": "browser.click",
+                    "selector": "#pay",
+                    "approver_id": reviewer_user["id"],
+                },
+            )
+            assert third_requested.status_code == 200, third_requested.text
+            third_approval_id = third_requested.json()["approval"]["id"]
+            third_granted = await client.post(
+                f"/api/core/tasks/{task_id}/approval/{third_approval_id}/grant",
+                headers=reviewer,
+            )
+            assert third_granted.status_code == 200, third_granted.text
+            concurrent_token = third_granted.json()["token"]
+            concurrent = await asyncio.gather(
+                client.post(
+                    f"{base}/click", headers=owner,
+                    json={"selector": "#pay", "approval_token": concurrent_token},
+                ),
+                client.post(
+                    f"{base}/click", headers=owner,
+                    json={"selector": "#pay", "approval_token": concurrent_token},
+                ),
+            )
+            assert sorted(response.status_code for response in concurrent) == [200, 403]
+            assert await page.evaluate("window.clickCount") == 2
         finally:
             if session_id and session_id in browser_agent._SESSIONS:
                 closed = await client.delete(base, headers=owner)
