@@ -114,7 +114,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             body = response.read()
             self.send_response(response.status, response.reason)
             for key, value in response.getheaders():
-                if key.lower() not in {"connection", "transfer-encoding"}:
+                if key.lower() not in {"connection", "transfer-encoding", "content-length"}:
                     self.send_header(key, value)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
