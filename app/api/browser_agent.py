@@ -93,11 +93,16 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
 _TARGET_INTENT_EXPRESSION = r"""(el) => {
     const normalize = (value) => String(value || "").normalize("NFC").replace(/\s+/g, " ").trim();
     const visible = (node) => {
-        const style = getComputedStyle(node);
         const rect = node.getBoundingClientRect();
-        return style.display !== "none" && style.visibility !== "hidden" &&
-            Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0 &&
-            node.getAttribute("aria-hidden") !== "true";
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        for (let current = node; current; current = current.parentElement) {
+            const style = getComputedStyle(current);
+            if (style.display === "none" || style.visibility === "hidden" ||
+                Number(style.opacity) === 0 || style.pointerEvents === "none" ||
+                current.getAttribute("aria-hidden") === "true") return false;
+        }
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return !!hit && (hit === node || node.contains(hit));
     };
     const ancestors = [];
     let child = el;
@@ -125,6 +130,7 @@ _TARGET_INTENT_EXPRESSION = r"""(el) => {
         type: inputType,
         name: el.getAttribute("name") || "",
         aria_label: el.getAttribute("aria-label") || "",
+        aria_disabled: el.getAttribute("aria-disabled") || "",
         aria_controls: el.getAttribute("aria-controls") || "",
         aria_expanded: el.getAttribute("aria-expanded") || "",
         aria_pressed: el.getAttribute("aria-pressed") || "",
@@ -157,8 +163,13 @@ async def _target_intent_snapshot(page: Page, selector: str) -> Dict[str, Any]:
         snapshot = await page.locator(selector).first.evaluate(_TARGET_INTENT_EXPRESSION)
     except Exception as exc:
         raise HTTPException(409, "Approved target is missing or cannot be inspected") from exc
-    if not isinstance(snapshot, dict) or not snapshot.get("visible"):
-        raise HTTPException(409, "Approved target is not visible")
+    if (
+        not isinstance(snapshot, dict)
+        or not snapshot.get("visible")
+        or snapshot.get("disabled")
+        or snapshot.get("aria_disabled") == "true"
+    ):
+        raise HTTPException(409, "Approved target is not visible and enabled")
     return snapshot
 
 
@@ -187,11 +198,16 @@ async def _click_if_target_intent_unchanged(page: Page, selector: str,
     expression = r"""(el, expected) => {
         const normalize = (value) => String(value || "").normalize("NFC").replace(/\s+/g, " ").trim();
         const visible = (node) => {
-            const style = getComputedStyle(node);
             const rect = node.getBoundingClientRect();
-            return style.display !== "none" && style.visibility !== "hidden" &&
-                Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0 &&
-                node.getAttribute("aria-hidden") !== "true";
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            for (let current = node; current; current = current.parentElement) {
+                const style = getComputedStyle(current);
+                if (style.display === "none" || style.visibility === "hidden" ||
+                    Number(style.opacity) === 0 || style.pointerEvents === "none" ||
+                    current.getAttribute("aria-hidden") === "true") return false;
+            }
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return !!hit && (hit === node || node.contains(hit));
         };
         const ancestors = [];
         let child = el;
@@ -215,6 +231,7 @@ async def _click_if_target_intent_unchanged(page: Page, selector: str,
             tag, id: el.id || "", role: el.getAttribute("role") || "",
             type: inputType, name: el.getAttribute("name") || "",
             aria_label: el.getAttribute("aria-label") || "",
+            aria_disabled: el.getAttribute("aria-disabled") || "",
             aria_controls: el.getAttribute("aria-controls") || "",
             aria_expanded: el.getAttribute("aria-expanded") || "",
             aria_pressed: el.getAttribute("aria-pressed") || "",
