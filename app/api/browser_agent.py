@@ -4,7 +4,7 @@ Provides an explicit, permission-gated browser session for navigation and UI act
 UI-mutating actions require a task-scoped, one-time approval token.
 """
 from __future__ import annotations
-import asyncio, ipaddress, secrets, socket
+import asyncio, hashlib, ipaddress, json, secrets, socket
 from typing import Any, Dict
 from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
@@ -90,11 +90,73 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         sid=secrets.token_urlsafe(32)
         _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"task_id":body.task_id,"owner_id":user_id,"action_lock":asyncio.Lock()}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
-def _action_binding(session_id: str, session: Dict[str, Any], action: str,
-                    selector: str, text: str | None = None, submit: bool = False) -> Dict[str, Any]:
-    """Bind consent to one task, browser session, page URL and exact UI payload."""
+_TARGET_INTENT_EXPRESSION = r"""(el) => {
+    const normalize = (value) => String(value || "").normalize("NFC").replace(/\\s+/g, " ").trim();
+    const visible = (node) => {
+        const style = getComputedStyle(node);
+        const rect = node.getBoundingClientRect();
+        return style.display !== "none" && style.visibility !== "hidden" &&
+            Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0 &&
+            node.getAttribute("aria-hidden") !== "true";
+    };
+    const ancestors = [];
+    let child = el;
+    for (let parent = el.parentElement, depth = 0; parent && depth < 3; parent = parent.parentElement, depth++) {
+        ancestors.push({
+            tag: parent.tagName.toLowerCase(),
+            id: parent.id || "",
+            role: parent.getAttribute("role") || "",
+            aria_label: parent.getAttribute("aria-label") || "",
+            text: normalize(parent.innerText).slice(0, 500),
+            child_index: Array.prototype.indexOf.call(parent.children, child)
+        });
+        child = parent;
+    }
+    const tag = el.tagName.toLowerCase();
+    const inputType = (el.getAttribute("type") || "").toLowerCase();
+    const value = inputType === "password" ? "[redacted]" :
+        (("value" in el && ["input", "textarea", "select", "button"].includes(tag)) ? String(el.value || "").slice(0, 1000) : "");
     return {
-        "version": 1,
+        tag,
+        id: el.id || "",
+        role: el.getAttribute("role") || "",
+        type: inputType,
+        name: el.getAttribute("name") || "",
+        aria_label: el.getAttribute("aria-label") || "",
+        title: el.getAttribute("title") || "",
+        placeholder: el.getAttribute("placeholder") || "",
+        visible_text: normalize(el.innerText).slice(0, 2000),
+        value,
+        visible: visible(el),
+        ancestors
+    };
+}""";
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _target_intent_digest(snapshot: Dict[str, Any]) -> str:
+    return "sha256:" + hashlib.sha256(_canonical_json(snapshot).encode("utf-8")).hexdigest()
+
+
+async def _target_intent_snapshot(page: Page, selector: str) -> Dict[str, Any]:
+    try:
+        snapshot = await page.locator(selector).first.evaluate(_TARGET_INTENT_EXPRESSION)
+    except Exception as exc:
+        raise HTTPException(409, "Approved target is missing or cannot be inspected") from exc
+    if not isinstance(snapshot, dict) or not snapshot.get("visible"):
+        raise HTTPException(409, "Approved target is not visible")
+    return snapshot
+
+
+async def _action_binding(session_id: str, session: Dict[str, Any], action: str,
+                          selector: str, text: str | None = None,
+                          submit: bool = False) -> Dict[str, Any]:
+    """Bind consent to URL, payload, visible target text and surrounding DOM context."""
+    snapshot = await _target_intent_snapshot(session["page"], selector)
+    return {
+        "version": 2,
         "task_id": session["task_id"],
         "session_id": session_id,
         "page_url": session["page"].url,
@@ -102,7 +164,58 @@ def _action_binding(session_id: str, session: Dict[str, Any], action: str,
         "selector": selector,
         "text": text if action == "browser.type" else None,
         "submit": bool(submit) if action == "browser.type" else False,
+        "target_intent": snapshot,
+        "target_intent_digest": _target_intent_digest(snapshot),
     }
+
+
+async def _click_if_target_intent_unchanged(page: Page, selector: str,
+                                            expected: Dict[str, Any]) -> None:
+    """Compare the exact DOM snapshot and dispatch click in one synchronous page task."""
+    expression = r"""(el, expected) => {
+        const normalize = (value) => String(value || "").normalize("NFC").replace(/\\s+/g, " ").trim();
+        const visible = (node) => {
+            const style = getComputedStyle(node);
+            const rect = node.getBoundingClientRect();
+            return style.display !== "none" && style.visibility !== "hidden" &&
+                Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0 &&
+                node.getAttribute("aria-hidden") !== "true";
+        };
+        const ancestors = [];
+        let child = el;
+        for (let parent = el.parentElement, depth = 0; parent && depth < 3; parent = parent.parentElement, depth++) {
+            ancestors.push({
+                tag: parent.tagName.toLowerCase(), id: parent.id || "",
+                role: parent.getAttribute("role") || "",
+                aria_label: parent.getAttribute("aria-label") || "",
+                text: normalize(parent.innerText).slice(0, 500),
+                child_index: Array.prototype.indexOf.call(parent.children, child)
+            });
+            child = parent;
+        }
+        const tag = el.tagName.toLowerCase();
+        const inputType = (el.getAttribute("type") || "").toLowerCase();
+        const value = inputType === "password" ? "[redacted]" :
+            (("value" in el && ["input", "textarea", "select", "button"].includes(tag)) ? String(el.value || "").slice(0, 1000) : "");
+        const actual = {
+            tag, id: el.id || "", role: el.getAttribute("role") || "",
+            type: inputType, name: el.getAttribute("name") || "",
+            aria_label: el.getAttribute("aria-label") || "",
+            title: el.getAttribute("title") || "",
+            placeholder: el.getAttribute("placeholder") || "",
+            visible_text: normalize(el.innerText).slice(0, 2000),
+            value, visible: visible(el), ancestors
+        };
+        const stable = (value) => Array.isArray(value) ? "[" + value.map(stable).join(",") + "]" :
+            (value && typeof value === "object" ? "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + stable(value[k])).join(",") + "}" : JSON.stringify(value));
+        if (stable(actual) !== stable(expected)) throw new Error("Visible target or its context changed after approval");
+        el.click();
+        return true;
+    }"""
+    try:
+        await page.locator(selector).first.evaluate(expression, expected)
+    except Exception as exc:
+        raise HTTPException(409, "Visible target or its context changed after approval; request a new approval") from exc
 
 
 @router.post("/sessions/{session_id}/approval")
@@ -120,7 +233,7 @@ async def request_browser_approval(
         raise HTTPException(400, "Typing approval requires exact text")
     async with session["action_lock"]:
         _assert_session_active(session_id, session)
-        binding = _action_binding(
+        binding = await _action_binding(
             session_id, session, body.action, body.selector, body.text, body.submit
         )
         approval = await create_approval(
@@ -147,19 +260,19 @@ async def click(session_id:str,body:ClickRequest,user_id:str=Depends(require_use
     session = await _session(session_id, user_id)
     async with session["action_lock"]:
         _assert_session_active(session_id, session)
-        binding = _action_binding(session_id, session, "browser.click", body.selector)
+        binding = await _action_binding(session_id, session, "browser.click", body.selector)
         await consume_approval(
             session["task_id"], body.approval_token, "browser.click", binding=binding
         )
         page: Page = session["page"]
-        await page.locator(body.selector).first.click(timeout=15000)
+        await _click_if_target_intent_unchanged(page, body.selector, binding["target_intent"])
         return {"ok": True, "url": page.url, "title": await page.title()}
 @router.post("/sessions/{session_id}/type")
 async def type_text(session_id:str,body:TypeRequest,user_id:str=Depends(require_user)):
     session = await _session(session_id, user_id)
     async with session["action_lock"]:
         _assert_session_active(session_id, session)
-        binding = _action_binding(
+        binding = await _action_binding(
             session_id, session, "browser.type", body.selector, body.text, body.submit
         )
         await consume_approval(
