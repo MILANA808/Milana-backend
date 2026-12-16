@@ -176,6 +176,11 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
             headers={"Authorization": "Bearer reviewer-token"},
         )
         assert second_grant.status_code == 200, second_grant.text
+        attacker_revoke = client.post(
+            f"/api/core/tasks/task-api-browser/approval/{second_approval_id}/revoke",
+            headers={"Authorization": "Bearer attacker-token"},
+        )
+        assert attacker_revoke.status_code == 403, attacker_revoke.text
         revoked = client.post(
             f"/api/core/tasks/task-api-browser/approval/{second_approval_id}/revoke",
             headers={"Authorization": "Bearer owner-token"},
