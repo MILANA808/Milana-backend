@@ -24,7 +24,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Checkout companion frontend approval pages
-        run: git clone --depth 1 --branch aksi/fix-two-party-browser-approval https://github.com/MILANA808/milana808.github.io.git frontend
+        run: git clone --depth 1 --branch aksi/fix-two-party-browser-approval https://github.com/MILANA808/milana808.github.io.git frontend-e2e
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -47,5 +47,5 @@ jobs:
       - name: Run live FastAPI + isolated frontend Chromium E2E (no API mocks)
         env:
           PYTHONPATH: .
-          AKSI_FRONTEND_DIR: frontend
+          AKSI_FRONTEND_DIR: frontend-e2e
         run: python tests/live_frontend_browser_actions_e2e.py
