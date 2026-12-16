@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import os
-import socket
 import ssl
 import tempfile
 import threading
@@ -139,10 +138,7 @@ class ChromiumPinnedEgressTests(unittest.TestCase):
 
                     # The HTTPS CONNECT tunnel is still TCP-pinned by the proxy;
                     # Chromium performs TLS and sends the expected SNI itself.
-                    context = resources["context"]
-                    await context.set_extra_http_headers({})
-                    https_page = await context.new_page()
-                    # The fixture uses an ephemeral self-signed certificate only.
+                    https_page = await resources["context"].new_page()
                     await https_page.goto(
                         "https://aksi.test/",
                         wait_until="domcontentloaded",
@@ -164,13 +160,17 @@ class ChromiumPinnedEgressTests(unittest.TestCase):
                     resources["proxy"].close()
 
             try:
-                # The test browser context explicitly trusts only the disposable
-                # fixture's self-signed cert through Playwright's local test option.
+                # Trust the disposable self-signed certificate only in a fresh,
+                # test-only context. The production launcher keeps TLS checks on.
                 original_launcher = launch_pinned_browser
 
                 async def fixture_launcher(**kwargs):
                     resources = await original_launcher(**kwargs)
-                    resources["context"].set_default_ignore_https_errors(True)
+                    await resources["context"].close()
+                    resources["context"] = await resources["browser"].new_context(
+                        ignore_https_errors=True
+                    )
+                    resources["page"] = await resources["context"].new_page()
                     return resources
 
                 with patch(
