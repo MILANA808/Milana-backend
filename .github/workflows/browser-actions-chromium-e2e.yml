@@ -24,12 +24,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Checkout companion frontend approval pages
-        uses: actions/checkout@v4
-        with:
-          repository: MILANA808/milana808.github.io
-          ref: aksi/fix-two-party-browser-approval
-          path: frontend
-          persist-credentials: false
+        run: git clone --depth 1 --branch aksi/fix-two-party-browser-approval https://github.com/MILANA808/milana808.github.io.git frontend
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
