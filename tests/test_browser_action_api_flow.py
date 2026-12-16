@@ -99,6 +99,29 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
             "submit": False,
         }
 
+        # The designated approver can independently retrieve the persisted
+        # server binding without access to the requester's browser session.
+        review = client.get(
+            f"/api/core/tasks/task-api-browser/approval/{approval_id}",
+            headers={"Authorization": "Bearer reviewer-token"},
+        )
+        assert review.status_code == 200, review.text
+        review_record = review.json()["approval"]
+        assert review_record["binding"] == request.json()["binding"]
+        assert "token" not in review_record
+        assert "token_hash" not in review_record
+
+        owner_review = client.get(
+            f"/api/core/tasks/task-api-browser/approval/{approval_id}",
+            headers={"Authorization": "Bearer owner-token"},
+        )
+        assert owner_review.status_code == 404, owner_review.text
+        attacker_review = client.get(
+            f"/api/core/tasks/task-api-browser/approval/{approval_id}",
+            headers={"Authorization": "Bearer attacker-token"},
+        )
+        assert attacker_review.status_code == 404, attacker_review.text
+
         denied = client.post(
             f"/api/core/tasks/task-api-browser/approval/{approval_id}/grant",
             headers={"Authorization": "Bearer attacker-token"},
