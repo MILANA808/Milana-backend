@@ -16,7 +16,7 @@ except ImportError:
 from app.task_store import get as load_task
 from app.approval import consume_approval
 from app.api.route_auth import require_user, require_task_owner
-from app.pinned_egress_proxy import PinnedEgressProxy
+from app.browser_runtime import launch_pinned_browser
 router=APIRouter(prefix="/api/agent/browser",tags=["AKSI Browser"])
 _SESSIONS:Dict[str,Dict[str,Any]]={}; _LOCK=asyncio.Lock()
 class BrowserCreate(BaseModel):
@@ -67,25 +67,9 @@ async def create_browser_session(body:BrowserCreate, user_id:str=Depends(require
         raise HTTPException(403,"Task does not grant browser_actions permission")
     if async_playwright is None: raise HTTPException(503,"Playwright is not installed")
     async with _LOCK:
-        proxy=PinnedEgressProxy().start()
-        pw=None
-        try:
-            pw=await async_playwright().start()
-            browser=await pw.chromium.launch(
-                headless=body.headless,
-                proxy={"server":proxy.url,"bypass":""},
-                args=["--no-sandbox","--disable-quic","--dns-prefetch-disable","--force-webrtc-ip-handling-policy=disable_non_proxied_udp","--proxy-bypass-list=<-loopback>"],
-            )
-            context=await browser.new_context()
-            page=await context.new_page()
-            await page.route("**/*", _guard_browser_request)
-            sid=secrets.token_urlsafe(32)
-            _SESSIONS[sid]={"pw":pw,"browser":browser,"context":context,"page":page,"proxy":proxy,"task_id":body.task_id,"owner_id":user_id}
-        except Exception:
-            proxy.close()
-            if pw is not None:
-                await pw.stop()
-            raise
+        resources=await launch_pinned_browser(headless=body.headless,route_handler=_guard_browser_request)
+        sid=secrets.token_urlsafe(32)
+        _SESSIONS[sid]={**resources,"task_id":body.task_id,"owner_id":user_id}
     return {"ok":True,"session_id":sid,"status":"READY","capabilities":["navigate","click","type","read","screenshot"],"task_id":body.task_id}
 @router.post("/sessions/{session_id}/navigate")
 async def navigate(session_id:str,body:NavigateRequest,user_id:str=Depends(require_user)):
