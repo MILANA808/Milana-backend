@@ -14,6 +14,18 @@ class FakePage:
         self.clicked = []
         self.filled = []
         self.pressed = []
+        self.intent = {
+            "tag": "button", "id": "pay", "role": "", "type": "", "name": "",
+            "aria_label": "", "aria_disabled": "", "aria_controls": "",
+            "aria_expanded": "", "aria_pressed": "", "title": "",
+            "placeholder": "", "href": "", "form_action": "",
+            "form_method": "", "form_target": "", "disabled": False,
+            "checked": None, "selected": None, "visible_text": "Pay",
+            "value": "", "visible": True,
+            "ancestors": [{"tag": "form", "id": "checkout", "role": "",
+                           "aria_label": "", "action": "", "method": "",
+                           "text": "Pay", "child_index": 0}],
+        }
 
     def locator(self, selector):
         page = self
@@ -21,6 +33,13 @@ class FakePage:
             @property
             def first(self):
                 return self
+            async def evaluate(self, expression, expected=None):
+                if expected is None:
+                    return dict(page.intent)
+                if expected != page.intent:
+                    raise RuntimeError("target intent changed")
+                page.clicked.append((selector, "atomic-intent-click"))
+                return True
             async def click(self, timeout):
                 page.clicked.append((selector, timeout))
             async def fill(self, value, timeout):
