@@ -274,9 +274,18 @@ def main():
                     first_id = first["approval_id"]
                     reviewer.locator("#taskId").fill(TASK_ID)
                     reviewer.locator("#approvalId").fill(first_id)
-                    reviewer.locator("#load").click()
+                    with reviewer.expect_response(
+                        lambda response: response.url.endswith(f"/api/core/tasks/{TASK_ID}/approval/{first_id}")
+                        and response.request.method == "GET"
+                    ) as first_response:
+                        reviewer.locator("#load").click()
+                    first_record = first_response.value.json()["approval"]
+                    assert first_response.value.status == 200, first_response.value.text()
+                    assert first_record["id"] == first_id
+                    assert first_record["status"] == "PENDING"
                     reviewer.wait_for_function(
-                        "() => document.querySelector('#details').textContent.includes('PENDING')"
+                        "(approvalId) => JSON.parse(document.querySelector('#details').textContent).id === approvalId",
+                        arg=first_id,
                     )
 
                     # Owner revokes while still pending. The reviewer must reload
