@@ -131,7 +131,7 @@ async def request_browser_approval(
             assigned_approver_id=body.approver_id,
             binding=binding,
         )
-    return {"ok": True, "approval": approval}
+    return {"ok": True, "approval": approval, "binding": binding}
 
 
 @router.post("/sessions/{session_id}/navigate")
