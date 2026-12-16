@@ -30,7 +30,7 @@ TASK_ID = "task-live-two-party-browser-e2e"
 OWNER_NAME = "aksi-live-owner"
 REVIEWER_NAME = "aksi-live-reviewer"
 PASSWORD = "live-e2e-password-2026"
-FIXTURE_STATE = {"label": "Pay", "clicks": 0}
+FIXTURE_STATE = {"label": "Pay", "context": "Checkout", "clicks": 0}
 FIXTURE_LOCK = threading.Lock()
 
 
@@ -39,7 +39,7 @@ class FrontendHandler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/__aksi_test_target__":
             body = b"""<!doctype html><html><body>
-              <main id="checkout"><h1>Checkout</h1>
+              <main id="checkout"><h1 id="context">Checkout</h1>
               <button id="pay" type="button" onclick="fetch('/__aksi_click__',{method:'POST'})">Pay</button>
               </main>
               <script>
@@ -47,7 +47,9 @@ class FrontendHandler(SimpleHTTPRequestHandler):
                   try {
                     const state = await (await fetch('/__aksi_test_state__', {cache:'no-store'})).json();
                     const button = document.querySelector('#pay');
+                    const heading = document.querySelector('#context');
                     if (button && button.textContent !== state.label) button.textContent = state.label;
+                    if (heading && heading.textContent !== state.context) heading.textContent = state.context;
                   } catch (_) {}
                 }, 40);
               </script>
@@ -109,6 +111,8 @@ def main():
 
     with TemporaryDirectory(prefix="aksi-live-browser-e2e-") as temp_dir:
         temp = Path(temp_dir)
+        with FIXTURE_LOCK:
+            FIXTURE_STATE.update({"label": "Pay", "context": "Checkout", "clicks": 0})
         os.environ["AKSI_SQLITE"] = str(temp / "auth.sqlite3")
         os.environ["AKSI_TASK_DB"] = str(temp / "tasks.sqlite3")
         os.environ["AKSI_CORS_ORIGINS"] = FRONTEND_ORIGIN
@@ -308,6 +312,19 @@ def main():
                     )
                     assert nav_back.status_code == 200, nav_back.text
 
+                    # Change surrounding visible context while preserving the
+                    # button's text and selector; the context digest must reject it.
+                    with FIXTURE_LOCK:
+                        FIXTURE_STATE["context"] = "Invoice details"
+                    time.sleep(0.25)
+                    owner.locator("#executeApprovedAction").click()
+                    owner.wait_for_function(
+                        "() => document.querySelector('#browserOut').textContent.includes('Ошибка выполнения')"
+                    )
+                    with FIXTURE_LOCK:
+                        FIXTURE_STATE["context"] = "Checkout"
+                    time.sleep(0.25)
+
                     # Change the visible button label in the actual remote Chromium
                     # page via the local fixture server; the same selector must fail.
                     with FIXTURE_LOCK:
@@ -355,7 +372,7 @@ def main():
                     assert final_record["status"] == "CONSUMED"
                     print(
                         "PASS: two isolated Chromium contexts + live FastAPI/SQLite auth and approvals; "
-                        "pending revocation; URL and visible-label tamper rejection; concurrent duplicate "
+                        "pending revocation; URL, ancestor-context and visible-label tamper rejection; concurrent duplicate "
                         "requests yielded one 200, one 403, and exactly one real click."
                     )
                     owner.locator("#browserClose").click()
