@@ -15,11 +15,11 @@ The model rejects mixed public/private answers, empty answers, invalid hosts, an
 
 ## What the tests establish
 
-The unit tests establish that the pure planner rejects unsafe answer sets and that a plan retains a literal IP even if a later synthetic DNS snapshot changes. They also test a peer-IP comparison helper.
+The unit tests establish that the pure planner rejects unsafe answer sets and that a plan retains a literal IP even if a later synthetic DNS snapshot changes. They also test a peer-IP comparison helper. The test-only `ScriptedResolver` fixture now supplies successive complete synthetic A+AAAA answer sets: tests verify that a new request obtains a fresh set, a public-to-private change is rejected, mixed A/AAAA answers fail as a whole, and an allowed dual-stack set is retained.
 
 ## What the tests do not establish
 
-These tests **do not** demonstrate that Chromium, Envoy, a proxy, or a host network actually follows this contract. The peer comparison is post-connect detection and cannot undo a connection that already escaped. A real connector must pin the literal IP before opening the socket, while preserving TLS SNI/HTTP Host, and network policy must prevent direct browser egress.
+These tests use a deterministic in-memory resolver fixture; they do **not** send DNS wire queries or validate a DNS server, resolver cache, TTL, CNAME processing, or actual Chromium-to-resolver integration. They **do not** demonstrate that Chromium, Envoy, a proxy, or a host network actually follows this contract. The peer comparison is post-connect detection and cannot undo a connection that already escaped. A real connector must pin the literal IP before opening the socket, while preserving TLS SNI/HTTP Host, and network policy must prevent direct browser egress.
 
 A real integration test remains required for:
 - actual Chromium through the chosen proxy;
