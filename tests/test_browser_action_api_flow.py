@@ -180,7 +180,8 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
             f"/api/core/tasks/task-api-browser/approval/{second_approval_id}/revoke",
             headers={"Authorization": "Bearer attacker-token"},
         )
-        assert attacker_revoke.status_code == 403, attacker_revoke.text
+        # Ownership failures intentionally conceal task existence with 404.
+        assert attacker_revoke.status_code == 404, attacker_revoke.text
         revoked = client.post(
             f"/api/core/tasks/task-api-browser/approval/{second_approval_id}/revoke",
             headers={"Authorization": "Bearer owner-token"},
