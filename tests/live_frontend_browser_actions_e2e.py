@@ -317,6 +317,25 @@ def main():
                     approval_token = token_text.splitlines()[-1].strip()
                     owner.locator("#approvalTokenInput").fill(approval_token)
 
+                    click_endpoint = BACKEND_ORIGIN + f"/api/agent/browser/sessions/{session_id}/click"
+
+                    def attempt_owner_execution():
+                        with owner.expect_response(
+                            lambda response: response.url == click_endpoint
+                            and response.request.method == "POST"
+                        ) as click_response:
+                            owner.locator("#executeApprovedAction").click()
+                        return click_response.value
+
+                    def live_browser_text() -> str:
+                        response = httpx.get(
+                            BACKEND_ORIGIN + f"/api/agent/browser/sessions/{session_id}/read",
+                            headers={"Authorization": "Bearer " + owner_token},
+                            timeout=5,
+                        )
+                        assert response.status_code == 200, response.text
+                        return response.json()["text"]
+
                     # Change URL through the live Browser Actions navigate route.
                     changed_url = BACKEND_ORIGIN + f"/api/agent/browser/sessions/{session_id}/navigate"
                     nav = httpx.post(
@@ -326,10 +345,8 @@ def main():
                         timeout=10,
                     )
                     assert nav.status_code == 200, nav.text
-                    owner.locator("#executeApprovedAction").click()
-                    owner.wait_for_function(
-                        "() => document.querySelector('#browserOut').textContent.includes('Ошибка выполнения')"
-                    )
+                    changed_url_execution = attempt_owner_execution()
+                    assert changed_url_execution.status == 403, changed_url_execution.text()
                     nav_back = httpx.post(
                         changed_url,
                         headers={"Authorization": "Bearer " + owner_token},
@@ -342,27 +359,35 @@ def main():
                     # button's text and selector; the context digest must reject it.
                     with FIXTURE_LOCK:
                         FIXTURE_STATE["context"] = "Invoice details"
-                    time.sleep(0.25)
-                    owner.locator("#executeApprovedAction").click()
-                    owner.wait_for_function(
-                        "() => document.querySelector('#browserOut').textContent.includes('Ошибка выполнения')"
+                    wait_until(
+                        lambda: "Invoice details" in live_browser_text(),
+                        "Target ancestor context did not update in Chromium",
                     )
+                    context_execution = attempt_owner_execution()
+                    assert context_execution.status == 403, context_execution.text()
                     with FIXTURE_LOCK:
                         FIXTURE_STATE["context"] = "Checkout"
-                    time.sleep(0.25)
+                    wait_until(
+                        lambda: "Checkout" in live_browser_text(),
+                        "Target ancestor context did not restore in Chromium",
+                    )
 
                     # Change the visible button label in the actual remote Chromium
                     # page via the local fixture server; the same selector must fail.
                     with FIXTURE_LOCK:
                         FIXTURE_STATE["label"] = "Transfer"
-                    time.sleep(0.25)
-                    owner.locator("#executeApprovedAction").click()
-                    owner.wait_for_function(
-                        "() => document.querySelector('#browserOut').textContent.includes('Ошибка выполнения')"
+                    wait_until(
+                        lambda: "Transfer" in live_browser_text(),
+                        "Visible button label did not update in Chromium",
                     )
+                    text_execution = attempt_owner_execution()
+                    assert text_execution.status == 403, text_execution.text()
                     with FIXTURE_LOCK:
                         FIXTURE_STATE["label"] = "Pay"
-                    time.sleep(0.25)
+                    wait_until(
+                        lambda: "Pay" in live_browser_text(),
+                        "Visible button label did not restore in Chromium",
+                    )
 
                     # Fire two genuinely concurrent requests against the live
                     # FastAPI endpoint with the same one-time token.
