@@ -23,6 +23,7 @@ HOSTNAME = "rebind.aksi.test"
 
 class _UpstreamHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        self.server.request_count += 1
         body = b"first-dns-answer-reached-local-upstream"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
@@ -58,10 +59,17 @@ class ChromiumDnsRebindingTests(unittest.TestCase):
 
     def setUp(self):
         self.upstream = ThreadingHTTPServer(("127.0.0.1", 0), _UpstreamHandler)
+        self.upstream.request_count = 0
         self.upstream_thread = threading.Thread(target=self.upstream.serve_forever, daemon=True)
         self.upstream_thread.start()
         self.dns = ScriptedDnsWireServer(
-            {HOSTNAME: [(["127.0.0.1"], []), (["10.0.0.7"], [])]}
+            {
+                HOSTNAME: [
+                    (["127.0.0.1"], []),
+                    (["10.0.0.7"], []),
+                    (["127.0.0.1"], ["fd00::7"]),
+                ]
+            }
         )
         self.dns.__enter__()
         resolver = WireDnsResolver(self.dns.address)
@@ -84,7 +92,7 @@ class ChromiumDnsRebindingTests(unittest.TestCase):
         self.upstream.server_close()
         self.upstream_thread.join(timeout=3)
 
-    def test_real_dns_wire_rebinding_is_revalidated_before_second_connect(self):
+    def test_real_dns_wire_rebinding_and_mixed_answers_fail_before_unsafe_connects(self):
         page = self.context.new_page()
         first = page.goto(f"http://{HOSTNAME}/")
         self.assertIsNotNone(first)
@@ -95,13 +103,21 @@ class ChromiumDnsRebindingTests(unittest.TestCase):
         self.assertIsNotNone(second)
         self.assertEqual(second.status, 403)
 
-        self.assertEqual(len(self.proxy.observations), 2, self.proxy.observations)
+        third = page.goto(f"http://{HOSTNAME}/")
+        self.assertIsNotNone(third)
+        self.assertEqual(third.status, 403)
+
+        self.assertEqual(len(self.proxy.observations), 3, self.proxy.observations)
         self.assertEqual(self.proxy.observations[0], ("127.0.0.1",))
         self.assertEqual(self.proxy.observations[1], ("10.0.0.7",))
+        self.assertEqual(
+            set(self.proxy.observations[2]), {"127.0.0.1", "fd00::7"}
+        )
+        self.assertEqual(self.upstream.request_count, 1)
         a_queries = [item for item in self.dns.queries if item == (HOSTNAME, 1)]
         aaaa_queries = [item for item in self.dns.queries if item == (HOSTNAME, 28)]
-        self.assertEqual(len(a_queries), 2, self.dns.queries)
-        self.assertEqual(len(aaaa_queries), 2, self.dns.queries)
+        self.assertEqual(len(a_queries), 3, self.dns.queries)
+        self.assertEqual(len(aaaa_queries), 3, self.dns.queries)
 
 
 if __name__ == "__main__":
