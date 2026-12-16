@@ -96,7 +96,6 @@ class ChromiumProxyContractTests(unittest.TestCase):
         try:
             cls.browser = cls.playwright.chromium.launch(
                 headless=True,
-                proxy={"server": "http://127.0.0.1:9"},
                 args=["--no-sandbox", "--disable-quic", "--proxy-bypass-list=<-loopback>"],
             )
         except Exception:
@@ -136,7 +135,10 @@ class ChromiumProxyContractTests(unittest.TestCase):
             }
         )
         self.proxy.__enter__()
-        self.context = self.browser.new_context(ignore_https_errors=True)
+        self.context = self.browser.new_context(
+            ignore_https_errors=True,
+            proxy={"server": self.proxy.url, "bypass": ""},
+        )
         self.context.set_default_timeout(5000)
 
     def tearDown(self):
@@ -151,18 +153,7 @@ class ChromiumProxyContractTests(unittest.TestCase):
             thread.join(timeout=3)
         self.temp_dir.cleanup()
 
-    def test_chromium_http_and_https_connect_are_mediated(self):
-        # Chromium receives the active proxy address through a per-context
-        # override; the loopback bypass exception is removed explicitly.
-        self.context.close()
-        self.context = self.browser.new_context(
-            ignore_https_errors=True,
-            proxy={
-                "server": self.proxy.url,
-                "bypass": "",
-            },
-        )
-        self.context.set_default_timeout(5000)
+    def test_chromium_http_https_and_redirect_are_mediated(self):
         page = self.context.new_page()
 
         http_response = page.goto(f"http://aksi.test:{self.http_port}/")
@@ -175,6 +166,12 @@ class ChromiumProxyContractTests(unittest.TestCase):
         self.assertEqual(https_response.status, 200)
         self.assertIn("aksi-local-upstream-ok", page.locator("body").inner_text())
 
+        blocked_response = page.goto(
+            f"http://aksi.test:{self.http_port}/redirect-to-blocked"
+        )
+        self.assertIsNotNone(blocked_response)
+        self.assertEqual(blocked_response.status, 403)
+
         observations = self.proxy.observations
         self.assertTrue(
             any(item["mode"] == "HTTP" and item["accepted"] for item in observations),
@@ -184,8 +181,16 @@ class ChromiumProxyContractTests(unittest.TestCase):
             any(item["mode"] == "CONNECT" and item["accepted"] for item in observations),
             observations,
         )
+        self.assertIn(
+            {
+                "authority": "blocked.aksi.test:80",
+                "mode": "HTTP",
+                "accepted": False,
+            },
+            observations,
+        )
         self.assertTrue(
-            all(item["authority"].startswith("aksi.test:") for item in observations),
+            all(item["authority"].startswith(("aksi.test:", "blocked.aksi.test:")) for item in observations),
             observations,
         )
 
