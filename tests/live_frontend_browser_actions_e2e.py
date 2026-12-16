@@ -246,8 +246,8 @@ def main():
                         and response.request.method == "POST"
                     ) as reviewer_login_response:
                         reviewer.locator("#login").click()
+                    assert reviewer_login_response.value.status == 200, reviewer_login_response.value.text()
                     reviewer_login = reviewer_login_response.value.json()
-                    assert reviewer_login_response.value.status == 200, reviewer_login
                     # Use the ID from the real login response, not UI text parsing.
                     reviewer_id = reviewer_login["user"]["id"]
                     assert reviewer_id
@@ -279,8 +279,8 @@ def main():
                         and response.request.method == "GET"
                     ) as first_response:
                         reviewer.locator("#load").click()
-                    first_record = first_response.value.json()["approval"]
                     assert first_response.value.status == 200, first_response.value.text()
+                    first_record = first_response.value.json()["approval"]
                     assert first_record["id"] == first_id
                     assert first_record["status"] == "PENDING"
                     reviewer.wait_for_function(
@@ -299,6 +299,7 @@ def main():
                         and response.request.method == "GET"
                     ) as revoked_response:
                         reviewer.locator("#load").click()
+                    assert revoked_response.value.status == 200, revoked_response.value.text()
                     revoked_record = revoked_response.value.json()["approval"]
                     assert revoked_record["status"] == "REVOKED"
                     reviewer.wait_for_function(
@@ -314,6 +315,7 @@ def main():
                         and response.request.method == "GET"
                     ) as second_response:
                         reviewer.locator("#load").click()
+                    assert second_response.value.status == 200, second_response.value.text()
                     second_record = second_response.value.json()["approval"]
                     assert second_record["id"] == second_id
                     assert second_record["status"] == "PENDING"
@@ -439,6 +441,7 @@ def main():
                         and response.request.method == "GET"
                     ) as consumed_response:
                         reviewer.locator("#load").click()
+                    assert consumed_response.value.status == 200, consumed_response.value.text()
                     final_record = consumed_response.value.json()["approval"]
                     assert final_record["status"] == "CONSUMED"
                     reviewer.wait_for_function(
