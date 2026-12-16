@@ -245,10 +245,16 @@ def main():
                     owner.locator("#assignedApproverId").fill(reviewer_id)
                     owner.locator("#browserSelector").fill("#pay")
 
-                    def create_owner_request() -> dict:
+                    def create_owner_request(previous_id: str | None = None) -> dict:
                         owner.locator("#browserClick").click()
                         owner.wait_for_function(
-                            "() => document.querySelector('#browserOut').textContent.includes('PENDING')"
+                            """previousId => {
+                              try {
+                                const result = JSON.parse(document.querySelector('#browserOut').textContent);
+                                return result.status === 'PENDING' && result.approval_id !== previousId;
+                              } catch (_) { return false; }
+                            }""",
+                            previous_id,
                         )
                         return json.loads(owner.locator("#browserOut").inner_text())
 
@@ -273,7 +279,7 @@ def main():
                     )
                     assert reviewer.locator("#grant").is_disabled()
 
-                    second = create_owner_request()
+                    second = create_owner_request(first_id)
                     second_id = second["approval_id"]
                     reviewer.locator("#approvalId").fill(second_id)
                     reviewer.locator("#load").click()
