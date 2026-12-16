@@ -74,6 +74,7 @@ async def request_approval(
             "requested_by": requester_id,
             "assigned_approver_id": assigned_approver_id,
             "binding_hash": binding_hash(binding),
+            "binding": binding,
             "created_at": now(),
         }
         task.setdefault("approvals", []).append(approval)
@@ -136,6 +137,26 @@ def public_approvals(task_id: str):
         {key: value for key, value in item.items() if key not in {"token", "token_hash"}}
         for item in task.get("approvals", [])
     ]
+
+def approval_for_assigned_approver(
+    task_id: str, approval_id: str, approver_id: str
+) -> Dict[str, Any]:
+    """Return one approval's review details only to its designated approver."""
+    if not approver_id:
+        raise HTTPException(401, "Authenticated approver required")
+    task = _task(task_id)
+    for item in task.get("approvals", []):
+        if item.get("id") != approval_id:
+            continue
+        if item.get("assigned_approver_id") != approver_id:
+            raise HTTPException(404, "Approval not found")
+        return {
+            key: value
+            for key, value in item.items()
+            if key not in {"token", "token_hash"}
+        }
+    raise HTTPException(404, "Approval not found")
+
 
 
 async def consume_approval(
