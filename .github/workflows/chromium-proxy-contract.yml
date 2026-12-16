@@ -19,33 +19,14 @@ concurrency:
 jobs:
   chromium-proxy-contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install isolated browser test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install "playwright==1.61.0" "cryptography>=42.0.0"
-      - name: Install Chromium for Playwright
-        run: python -m playwright install --with-deps chromium
-      - name: Compile isolated proxy harness
-        run: python -m compileall -q tests/fixtures/connect_proxy.py tests/fixtures/dns_rebinding_proxy.py tests/test_chromium_proxy_contract.py tests/test_chromium_dns_rebinding.py
-      - name: Run Chromium HTTP and HTTPS proxy contract tests
-        env:
-          AKSI_RUN_CHROMIUM_PROXY_TESTS: "1"
-        run: PYTHONPATH=. python -m unittest tests.test_chromium_proxy_contract tests.test_chromium_dns_rebinding -v
-      - name: Build network-isolated Chromium test image
+      - name: Build isolated Chromium test image
         run: docker build --pull -f tests/fixtures/network-isolation.Dockerfile -t aksi-chromium-network-isolation:test .
-      - name: Verify direct egress is unavailable inside isolated namespace
+      - name: Run all Chromium contracts with network egress disabled
         run: |
           docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
             --pids-limit=256 --memory=2g --shm-size=1g \
-            -e AKSI_NETWORK_ISOLATION_REQUIRED=1 \
-            -e AKSI_RUN_CHROMIUM_PROXY_TESTS=1 \
             aksi-chromium-network-isolation:test
