@@ -1,0 +1,51 @@
+name: Browser Actions Chromium E2E
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Do not cancel the security E2E run when a newer commit is pushed to the same PR.
+# Each commit should receive its own completed result for auditability.
+concurrency:
+  group: browser-actions-chromium-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  chromium-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Checkout companion frontend approval pages
+        run: git clone --depth 1 --branch aksi/fix-two-party-browser-approval https://github.com/MILANA808/milana808.github.io.git frontend-e2e
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install backend and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Install Chromium for Playwright
+        run: python -m playwright install --with-deps chromium
+      - name: Compile test modules
+        run: python -m compileall -q app tests
+      - name: Run backend Chromium two-party approval E2E
+        env:
+          PYTHONPATH: .
+          AKSI_TASK_DB: /tmp/aksi-browser-e2e.sqlite3
+          AKSI_RUN_CHROMIUM_E2E: "1"
+        run: pytest -q tests/test_browser_action_playwright_e2e.py
+      - name: Run live FastAPI + isolated frontend Chromium E2E (no API mocks)
+        env:
+          PYTHONPATH: .
+          AKSI_FRONTEND_DIR: frontend-e2e
+        run: python tests/live_frontend_browser_actions_e2e.py
