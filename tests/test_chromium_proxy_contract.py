@@ -33,6 +33,9 @@ class _FixtureHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
+        if not hasattr(self.server, "received_hosts"):
+            self.server.received_hosts = []
+        self.server.received_hosts.append(self.headers.get("Host"))
         if self.path == "/redirect-to-blocked":
             self.send_response(302)
             self.send_header("Location", "http://blocked.aksi.test:80/should-not-connect")
@@ -119,6 +122,10 @@ class ChromiumProxyContractTests(unittest.TestCase):
 
         self.https_server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
         tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.sni_observations = []
+        tls_context.set_servername_callback(
+            lambda _sock, server_name, _context: self.sni_observations.append(server_name)
+        )
         tls_context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
         self.https_server.socket = tls_context.wrap_socket(
             self.https_server.socket, server_side=True
@@ -165,6 +172,9 @@ class ChromiumProxyContractTests(unittest.TestCase):
         self.assertIsNotNone(https_response)
         self.assertEqual(https_response.status, 200)
         self.assertIn("aksi-local-upstream-ok", page.locator("body").inner_text())
+        self.assertIn(f"aksi.test:{self.http_port}", self.http_server.received_hosts)
+        self.assertIn(f"aksi.test:{self.https_port}", self.https_server.received_hosts)
+        self.assertIn("aksi.test", self.sni_observations)
 
         blocked_response = page.goto(
             f"http://aksi.test:{self.http_port}/redirect-to-blocked"
