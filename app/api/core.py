@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from app.api.route_auth import require_user, require_task_owner
 from app.task_store import get as load_task, export_owner as export_owned_tasks, restore_owner as restore_owned_tasks
-from app.approval import request_approval as create_approval, grant_approval as grant_token, revoke_approval as revoke_token, public_approvals, consume_approval
+from app.approval import request_approval as create_approval, grant_approval as grant_token, revoke_approval as revoke_token, public_approvals, approval_for_assigned_approver, consume_approval
 router=APIRouter(prefix="/api/core",tags=["AKSI Core"])
 MODULES=["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_agent","app.api.browser_agent","app.api.core"]
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -95,6 +95,16 @@ async def request_approval(task_id:str,body:ApprovalRequest, authorization: str 
         requester_id=user_id, assigned_approver_id=body.approver_id,
     )
     return {"ok":True,"approval":approval}
+
+@router.get("/tasks/{task_id}/approval/{approval_id}")
+async def get_assigned_approval(
+    task_id: str, approval_id: str, authorization: str | None = Header(None)
+):
+    """Allow only the assigned approver to retrieve the immutable review details."""
+    user_id = require_user(authorization)
+    approval = approval_for_assigned_approver(task_id, approval_id, user_id)
+    return {"ok": True, "approval": approval}
+
 
 @router.post("/tasks/{task_id}/approval/{approval_id}/grant")
 async def grant_approval(task_id:str,approval_id:str, authorization: str | None = Header(None)):
