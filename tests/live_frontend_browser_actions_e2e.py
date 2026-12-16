@@ -241,12 +241,19 @@ def main():
                     reviewer.locator("#backend").fill(BACKEND_ORIGIN)
                     reviewer.locator("#username").fill(REVIEWER_NAME)
                     reviewer.locator("#password").fill(PASSWORD)
-                    reviewer.locator("#login").click()
+                    with reviewer.expect_response(
+                        lambda response: response.url == BACKEND_ORIGIN + "/api/login"
+                        and response.request.method == "POST"
+                    ) as reviewer_login_response:
+                        reviewer.locator("#login").click()
+                    reviewer_login = reviewer_login_response.value.json()
+                    assert reviewer_login_response.value.status == 200, reviewer_login
+                    # Use the ID from the real login response, not UI text parsing.
+                    reviewer_id = reviewer_login["user"]["id"]
+                    assert reviewer_id
                     reviewer.wait_for_function(
                         "() => document.querySelector('#authStatus').textContent.includes('Вход выполнен:')"
                     )
-                    # The assigned reviewer ID is the ID returned by the real login.
-                    reviewer_id = reviewer.evaluate("document.querySelector('#authStatus').textContent.split('·').pop().replace(/^ID\\s*/, '').trim()")
                     owner.locator("#assignedApproverId").fill(reviewer_id)
                     owner.locator("#browserSelector").fill("#pay")
 
