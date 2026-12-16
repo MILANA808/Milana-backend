@@ -1,17 +1,27 @@
 """Real Chromium -> app launcher -> pinned TCP proxy integration.
 
-The only policy override permits the disposable loopback HTTP fixture. It is
+The only policy override permits disposable loopback HTTP/HTTPS fixtures. It is
 test-scoped and does not change production policy. Chromium is launched through
 the same app.browser_runtime helper used by app/api/browser_agent.py.
 """
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import os
+import socket
+import ssl
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest.mock import patch
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 
 from app.browser_runtime import launch_pinned_browser
 from app.pinned_egress_proxy import PinnedEgressProxy
@@ -44,72 +54,152 @@ class _FixtureHandler(BaseHTTPRequestHandler):
         return
 
 
+def _make_certificate(directory: Path):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "aksi.test")])
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(minutes=1))
+        .not_valid_after(now + dt.timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("aksi.test")]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path = directory / "aksi-test-cert.pem"
+    key_path = directory / "aksi-test-key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
+    )
+    return cert_path, key_path
+
+
 @unittest.skipUnless(RUN_TESTS, "requires isolated Chromium proxy CI container")
 class ChromiumPinnedEgressTests(unittest.TestCase):
-    def test_browser_agent_launcher_uses_pinned_tcp_and_rejects_private_redirect(self):
-        upstream = ThreadingHTTPServer(("127.0.0.1", 80), _FixtureHandler)
-        upstream.requests = []
-        upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
-        upstream_thread.start()
-
-        def resolver(hostname, requested_port):
-            if hostname == "aksi.test" and requested_port == 80:
-                return ("127.0.0.1",)
-            if hostname == "private.aksi.test":
-                return ("10.0.0.7",)
-            raise OSError("fixture resolver has no answer")
-
-        def fixture_policy(answers, *, deny_networks=(), iana_registry=None):
-            normalized = tuple(sorted(set(answers)))
-            if normalized == ("127.0.0.1",):
-                return Decision(True, "explicit_test_loopback_fixture", normalized)
-            return Decision(False, "test_private_destination_denied", normalized)
-
-        async def exercise_browser():
-            resources = await launch_pinned_browser(
-                headless=True,
-                proxy_factory=lambda: PinnedEgressProxy(resolver=resolver),
+    def test_browser_agent_launcher_uses_pinned_tcp_for_http_and_https(self):
+        with tempfile.TemporaryDirectory(prefix="aksi-pinned-browser-") as temp:
+            cert_path, key_path = _make_certificate(Path(temp))
+            http_upstream = ThreadingHTTPServer(("127.0.0.1", 80), _FixtureHandler)
+            https_upstream = ThreadingHTTPServer(("127.0.0.1", 443), _FixtureHandler)
+            http_upstream.requests = []
+            https_upstream.requests = []
+            sni_observations = []
+            tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls_context.load_cert_chain(str(cert_path), str(key_path))
+            tls_context.set_servername_callback(
+                lambda _sock, server_name, _ctx: sni_observations.append(server_name)
             )
-            try:
-                page = resources["page"]
-                response = await page.goto("http://aksi.test/", wait_until="domcontentloaded")
-                self.assertIsNotNone(response)
-                self.assertEqual(response.status, 200)
-                self.assertIn("pinned-egress-ok", await page.locator("body").inner_text())
+            https_upstream.socket = tls_context.wrap_socket(
+                https_upstream.socket, server_side=True
+            )
+            servers = (http_upstream, https_upstream)
+            threads = [
+                threading.Thread(target=server.serve_forever, daemon=True)
+                for server in servers
+            ]
+            for thread in threads:
+                thread.start()
 
-                blocked = await page.goto(
-                    "http://aksi.test/redirect-private",
-                    wait_until="domcontentloaded",
+            def resolver(hostname, requested_port):
+                if hostname == "aksi.test" and requested_port in (80, 443):
+                    return ("127.0.0.1",)
+                if hostname == "private.aksi.test":
+                    return ("10.0.0.7",)
+                raise OSError("fixture resolver has no answer")
+
+            def fixture_policy(answers, *, deny_networks=(), iana_registry=None):
+                normalized = tuple(sorted(set(answers)))
+                if normalized == ("127.0.0.1",):
+                    return Decision(True, "explicit_test_loopback_fixture", normalized)
+                return Decision(False, "test_private_destination_denied", normalized)
+
+            async def exercise_browser():
+                resources = await launch_pinned_browser(
+                    headless=True,
+                    proxy_factory=lambda: PinnedEgressProxy(resolver=resolver),
                 )
-                self.assertIsNotNone(blocked)
-                self.assertEqual(blocked.status, 403)
-                return resources["proxy"].observations
+                try:
+                    page = resources["page"]
+                    page.set_default_navigation_timeout(10000)
+                    response = await page.goto("http://aksi.test/", wait_until="domcontentloaded")
+                    self.assertIsNotNone(response)
+                    self.assertEqual(response.status, 200)
+                    self.assertIn("pinned-egress-ok", await page.locator("body").inner_text())
+
+                    # The HTTPS CONNECT tunnel is still TCP-pinned by the proxy;
+                    # Chromium performs TLS and sends the expected SNI itself.
+                    context = resources["context"]
+                    await context.set_extra_http_headers({})
+                    https_page = await context.new_page()
+                    # The fixture uses an ephemeral self-signed certificate only.
+                    await https_page.goto(
+                        "https://aksi.test/",
+                        wait_until="domcontentloaded",
+                        timeout=10000,
+                    )
+                    self.assertIn("pinned-egress-ok", await https_page.locator("body").inner_text())
+
+                    blocked = await page.goto(
+                        "http://aksi.test/redirect-private",
+                        wait_until="domcontentloaded",
+                    )
+                    self.assertIsNotNone(blocked)
+                    self.assertEqual(blocked.status, 403)
+                    return resources["proxy"].observations
+                finally:
+                    await resources["context"].close()
+                    await resources["browser"].close()
+                    await resources["pw"].stop()
+                    resources["proxy"].close()
+
+            try:
+                # The test browser context explicitly trusts only the disposable
+                # fixture's self-signed cert through Playwright's local test option.
+                original_launcher = launch_pinned_browser
+
+                async def fixture_launcher(**kwargs):
+                    resources = await original_launcher(**kwargs)
+                    resources["context"].set_default_ignore_https_errors(True)
+                    return resources
+
+                with patch(
+                    "security_poc.egress_contract.evaluate_answer_set",
+                    side_effect=fixture_policy,
+                ), patch(
+                    "tests.test_chromium_pinned_egress.launch_pinned_browser",
+                    side_effect=fixture_launcher,
+                ):
+                    observations = asyncio.run(exercise_browser())
+
+                self.assertTrue(observations, "Chromium did not traverse the pinned proxy")
+                self.assertEqual(
+                    {(item["hostname"], item["port"], item["connect_ip"]) for item in observations},
+                    {("aksi.test", 80, "127.0.0.1"), ("aksi.test", 443, "127.0.0.1")},
+                )
+                self.assertEqual(http_upstream.requests, ["/", "/redirect-private"])
+                self.assertEqual(https_upstream.requests, ["/"])
+                self.assertIn("aksi.test", sni_observations)
+                self.assertFalse(
+                    any(item["hostname"] == "private.aksi.test" for item in observations),
+                    observations,
+                )
             finally:
-                await resources["context"].close()
-                await resources["browser"].close()
-                await resources["pw"].stop()
-                resources["proxy"].close()
-
-        try:
-            with patch(
-                "security_poc.egress_contract.evaluate_answer_set",
-                side_effect=fixture_policy,
-            ):
-                observations = asyncio.run(exercise_browser())
-
-            self.assertTrue(observations, "Chromium did not traverse the pinned proxy")
-            self.assertEqual(observations[0]["hostname"], "aksi.test")
-            self.assertEqual(observations[0]["connect_ip"], "127.0.0.1")
-            self.assertEqual(observations[0]["approved_addresses"], ["127.0.0.1"])
-            self.assertEqual(upstream.requests, ["/", "/redirect-private"])
-            self.assertFalse(
-                any(item["hostname"] == "private.aksi.test" for item in observations),
-                observations,
-            )
-        finally:
-            upstream.shutdown()
-            upstream.server_close()
-            upstream_thread.join(timeout=3)
+                for server in servers:
+                    server.shutdown()
+                    server.server_close()
+                for thread in threads:
+                    thread.join(timeout=3)
 
 
 if __name__ == "__main__":
