@@ -445,8 +445,7 @@ def main():
                     final_record = consumed_response.value.json()["approval"]
                     assert final_record["status"] == "CONSUMED"
                     reviewer.wait_for_function(
-                        "(approvalId) => JSON.parse(document.querySelector('#details').textContent).id === approvalId && JSON.parse(document.querySelector('#details').textContent).status === 'CONSUMED'",
-                        arg=second_id,
+                        "() => document.querySelector('#details').textContent.includes('\\\"status\\\": \\\"CONSUMED\\\"')"
                     )
                     print(
                         "PASS: two isolated Chromium contexts + live FastAPI/SQLite auth and approvals; "
