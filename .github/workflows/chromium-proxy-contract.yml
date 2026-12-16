@@ -1,9 +1,6 @@
 name: AKSI Chromium Proxy Contract
 
 on:
-  push:
-    branches:
-      - aksi/dns-rebinding-model-0.1
   pull_request:
     branches:
       - aksi/browser-security-poc-0.1
