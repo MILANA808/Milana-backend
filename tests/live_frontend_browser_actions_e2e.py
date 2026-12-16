@@ -304,7 +304,7 @@ def main():
                     details = second_record
                     reviewer.wait_for_function(
                         "(approvalId) => JSON.parse(document.querySelector('#details').textContent).id === approvalId",
-                        second_id,
+                        arg=second_id,
                     )
                     details = json.loads(reviewer.locator("#details").inner_text())
                     assert details["binding"]["target_intent"]["visible_text"] == "Pay"
