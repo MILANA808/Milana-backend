@@ -40,7 +40,7 @@ def resolve_all_addresses(hostname: str, port: int) -> tuple[str, ...]:
                 continue
             raise OSError("DNS resolver failed") from exc
         for row in rows:
-            address = row[4][0].split("%", 1)[0]
+            address = row[4][0]
             ipaddress.ip_address(address)
             answers.add(address)
     if not answers:
