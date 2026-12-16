@@ -10,6 +10,7 @@ import ipaddress
 import select
 import socket
 import threading
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,7 +20,11 @@ from security_poc.iana_registry import IanaSpecialPurposeRegistry
 from security_poc.pinned_tcp import open_pinned_tcp
 
 
+@lru_cache(maxsize=1)
 def load_default_registry() -> IanaSpecialPurposeRegistry:
+    from security_poc.verify_registry_data import verify_registry_data
+
+    verify_registry_data()
     data = Path(__file__).resolve().parents[1] / "security_poc" / "data"
     return IanaSpecialPurposeRegistry.from_csv_snapshots(
         (data / "iana-ipv4-special-registry.csv").read_text(encoding="utf-8"),
