@@ -220,13 +220,15 @@ def main():
                     with owner.expect_response(
                         lambda response: response.url.endswith("/api/agent/browser/sessions")
                         and response.request.method == "POST"
-                    ) as session_response:
+                    ) as session_response, owner.expect_response(
+                        lambda response: "/api/agent/browser/sessions/" in response.url
+                        and response.url.endswith("/navigate")
+                        and response.request.method == "POST"
+                    ) as navigation_response:
                         owner.locator("#browserStart").click()
                     session_payload = session_response.value.json()
                     session_id = session_payload["session_id"]
-                    owner.wait_for_function(
-                        "() => document.querySelector('#browserStatus').textContent.includes('NAVIGATING')"
-                    )
+                    assert navigation_response.value.status == 200, navigation_response.value.text()
                     owner.wait_for_function(
                         "() => document.querySelector('#browserStatus').textContent.includes('READY')"
                     )
