@@ -14,6 +14,21 @@ class FakePage:
 
     def __init__(self):
         self.clicked = []
+        self.intent = {
+            "tag": "button",
+            "id": "pay",
+            "role": "",
+            "type": "",
+            "name": "",
+            "aria_label": "",
+            "title": "",
+            "placeholder": "",
+            "visible_text": "Pay",
+            "value": "",
+            "visible": True,
+            "ancestors": [{"tag": "form", "id": "checkout", "role": "", "aria_label": "",
+                           "text": "Pay", "child_index": 0}],
+        }
 
     def locator(self, selector):
         page = self
@@ -23,8 +38,13 @@ class FakePage:
             def first(self):
                 return self
 
-            async def click(self, timeout):
-                page.clicked.append((selector, timeout))
+            async def evaluate(self, expression, expected=None):
+                if expected is None:
+                    return dict(page.intent)
+                if expected != page.intent:
+                    raise RuntimeError("target intent changed")
+                page.clicked.append((selector, "atomic-intent-click"))
+                return True
 
         return Locator()
 
@@ -91,16 +111,19 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
         )
         assert request.status_code == 200, request.text
         approval_id = request.json()["approval"]["id"]
-        assert request.json()["binding"] == {
-            "version": 1,
-            "task_id": "task-api-browser",
-            "session_id": "api-session",
-            "page_url": "https://example.com/checkout",
-            "action": "browser.click",
-            "selector": "#pay",
-            "text": None,
-            "submit": False,
-        }
+        binding = request.json()["binding"]
+        assert binding["version"] == 2
+        assert binding["task_id"] == "task-api-browser"
+        assert binding["session_id"] == "api-session"
+        assert binding["page_url"] == "https://example.com/checkout"
+        assert binding["action"] == "browser.click"
+        assert binding["selector"] == "#pay"
+        assert binding["text"] is None
+        assert binding["submit"] is False
+        assert binding["target_intent"]["visible_text"] == "Pay"
+        assert binding["target_intent"]["ancestors"][0]["id"] == "checkout"
+        assert binding["target_intent_digest"].startswith("sha256:")
+        assert len(binding["target_intent_digest"]) == 71
 
         # The designated approver can independently retrieve the persisted
         # server binding without access to the requester's browser session.
@@ -157,6 +180,18 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
         )
         assert mismatched.status_code == 403, mismatched.text
         assert page.clicked == []
+
+        # Same selector and URL are insufficient: visible button text is part
+        # of the approved target intent and must be unchanged at execution.
+        page.intent["visible_text"] = "Transfer"
+        changed_text = client.post(
+            "/api/agent/browser/sessions/api-session/click",
+            headers={"Authorization": "Bearer owner-token"},
+            json={"selector": "#pay", "approval_token": token},
+        )
+        assert changed_text.status_code == 403, changed_text.text
+        assert page.clicked == []
+        page.intent["visible_text"] = "Pay"
 
         executed = client.post(
             "/api/agent/browser/sessions/api-session/click",
