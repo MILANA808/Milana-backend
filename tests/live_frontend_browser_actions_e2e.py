@@ -259,7 +259,7 @@ def main():
                                 return result.status === 'PENDING' && result.approval_id !== previousId;
                               } catch (_) { return false; }
                             }""",
-                            previous_id,
+                            arg=previous_id,
                         )
                         return json.loads(owner.locator("#browserOut").inner_text())
 
@@ -427,7 +427,7 @@ def main():
                     assert final_record["status"] == "CONSUMED"
                     reviewer.wait_for_function(
                         "(approvalId) => JSON.parse(document.querySelector('#details').textContent).id === approvalId && JSON.parse(document.querySelector('#details').textContent).status === 'CONSUMED'",
-                        second_id,
+                        arg=second_id,
                     )
                     print(
                         "PASS: two isolated Chromium contexts + live FastAPI/SQLite auth and approvals; "
