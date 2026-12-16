@@ -35,7 +35,7 @@ async def launch_pinned_browser(
                 "--proxy-bypass-list=<-loopback>",
             ],
         )
-        context = await browser.new_context()
+        context = await browser.new_context(ignore_https_errors=ignore_https_errors)
         page = await context.new_page()
         if route_handler is not None:
             await page.route("**/*", route_handler)
