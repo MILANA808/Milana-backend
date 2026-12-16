@@ -4,7 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /app
 
 # Keep the browser runtime isolated from the application's broad dependency set.
-RUN python -m pip install --no-cache-dir playwright==1.56.0 \
+RUN python -m pip install --no-cache-dir playwright==1.61.0 \
     && python -m playwright install --with-deps chromium
 
 COPY tests /app/tests
