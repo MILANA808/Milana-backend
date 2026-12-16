@@ -1,6 +1,6 @@
 # AKSI Browser Security PoC 0.1
 
-Status: experimental, offline-only policy test harness. This is **not** a production proxy, firewall, DNS resolver, or proof of browser egress isolation.
+Status: experimental offline address-policy PoC plus an optional test-only Chromium proxy-protocol harness. This is **not** a production proxy, firewall, DNS resolver, or proof of browser egress isolation.
 
 ## Scope
 
@@ -49,12 +49,34 @@ python -m unittest discover -s tests -p 'test_iana_registry.py' -v
 
 No third-party packages are required.
 
+## Optional local Chromium proxy protocol test
+
+The separate opt-in test `tests/test_chromium_proxy_contract.py` runs in the GitHub Actions workflow **AKSI Chromium Proxy Contract**. It starts disposable loopback HTTP and HTTPS upstream servers, generates a temporary self-signed certificate, and starts the test-only `tests/fixtures/connect_proxy.py` proxy. The proxy maps only exact synthetic `aksi.test:port` authorities to those local upstreams.
+
+The test verifies:
+- Chromium sends HTTP requests through the configured proxy;
+- Chromium uses HTTP CONNECT for HTTPS;
+- the original HTTP Host authority and TLS SNI hostname are preserved;
+- an HTTP redirect to an unlisted synthetic hostname is rejected by the fixture;
+- an unlisted CONNECT authority is rejected.
+
+Run it in a disposable environment after installing the project's requirements and Playwright Chromium:
+
+```sh
+python -m playwright install chromium
+AKSI_RUN_CHROMIUM_PROXY_TESTS=1 PYTHONPATH=. python -m unittest tests.test_chromium_proxy_contract -v
+```
+
+Important limits: the browser context deliberately ignores certificate errors for the ephemeral self-signed test certificate, so this test does **not** validate certificate-chain or hostname-verification enforcement. The fixture uses a static exact-host mapping, performs no DNS lookup, and connects only to local test servers. It is not Envoy, not a DNS rebinding test, and not a network firewall. It does not prove that Chromium or another process cannot bypass a proxy at the OS/network boundary. A successful run demonstrates only that this Chromium version can be driven through this synthetic HTTP/CONNECT proxy and that the fixture rejects the tested unlisted authorities.
+
 ## Explicit non-goals
 
 This PoC does **not** prove:
 - that a proxy connects to the exact IP address it validated;
 - resistance to DNS rebinding or resolver cache races;
-- redirect, CONNECT, WebSocket, QUIC, WebRTC, or browser bypass resistance;
+- hostile redirect handling beyond the one synthetic redirect covered by the local fixture;
+- production CONNECT, WebSocket, QUIC, WebRTC, or browser bypass resistance;
+- TLS certificate-chain or hostname-verification enforcement in the Chromium integration test;
 - that a host/container firewall is correctly configured;
 - security of Envoy, Chromium, Render, or AKSI as a whole.
 
