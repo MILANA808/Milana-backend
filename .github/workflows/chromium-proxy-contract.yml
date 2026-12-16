@@ -1,0 +1,29 @@
+name: AKSI Chromium Proxy Contract
+
+on:
+  pull_request:
+    branches:
+      - aksi/browser-security-poc-0.1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium-proxy-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build isolated Chromium test image
+        run: docker build --pull -f tests/fixtures/network-isolation.Dockerfile -t aksi-chromium-network-isolation:test .
+      - name: Run all Chromium contracts with network egress disabled
+        run: |
+          docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
+            --pids-limit=256 --memory=2g --shm-size=1g \
+            aksi-chromium-network-isolation:test

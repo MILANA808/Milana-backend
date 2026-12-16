@@ -71,26 +71,43 @@ class IanaSpecialPurposeRegistry:
     def from_csv(cls, content: str) -> "IanaSpecialPurposeRegistry":
         if not isinstance(content, str) or not content.strip():
             raise RegistryFormatError("empty registry snapshot")
-        reader = csv.DictReader(io.StringIO(content))
-        if reader.fieldnames is None or not _REQUIRED_COLUMNS.issubset(reader.fieldnames):
+        try:
+            reader = csv.DictReader(io.StringIO(content), strict=True)
+            raw_headers = reader.fieldnames
+        except csv.Error as exc:
+            raise RegistryFormatError(f"malformed CSV header: {exc}") from exc
+        if raw_headers is None:
+            raise RegistryFormatError("required IANA CSV columns are missing")
+        # DictReader silently overwrites earlier values when a header name is
+        # duplicated. Reject ambiguous headers before reading any records.
+        headers = [name.strip() if name is not None else "" for name in raw_headers]
+        if any(not name for name in headers):
+            raise RegistryFormatError("blank CSV header name")
+        if len(headers) != len(set(headers)):
+            raise RegistryFormatError("duplicate CSV header name")
+        reader.fieldnames = headers
+        if not _REQUIRED_COLUMNS.issubset(headers):
             raise RegistryFormatError("required IANA CSV columns are missing")
 
         entries: dict[tuple[int, int, int], RegistryEntry] = {}
-        for row_number, row in enumerate(reader, start=2):
-            if None in row:
-                raise RegistryFormatError(f"unexpected extra CSV fields at row {row_number}")
-            block = (row.get("Address Block") or "").strip()
-            if not block:
-                raise RegistryFormatError(f"missing Address Block at row {row_number}")
-            destination = _registry_bool(row.get("Destination"))
-            globally_reachable = _registry_bool(row.get("Globally Reachable"))
-            for network in _parse_blocks(block):
-                key = (network.version, int(network.network_address), network.prefixlen)
-                entry = RegistryEntry(network, destination, globally_reachable)
-                previous = entries.get(key)
-                if previous is not None and previous != entry:
-                    raise RegistryFormatError(f"conflicting duplicate prefix: {network}")
-                entries[key] = entry
+        try:
+            for row_number, row in enumerate(reader, start=2):
+                if None in row:
+                    raise RegistryFormatError(f"unexpected extra CSV fields at row {row_number}")
+                block = (row.get("Address Block") or "").strip()
+                if not block:
+                    raise RegistryFormatError(f"missing Address Block at row {row_number}")
+                destination = _registry_bool(row.get("Destination"))
+                globally_reachable = _registry_bool(row.get("Globally Reachable"))
+                for network in _parse_blocks(block):
+                    key = (network.version, int(network.network_address), network.prefixlen)
+                    entry = RegistryEntry(network, destination, globally_reachable)
+                    previous = entries.get(key)
+                    if previous is not None and previous != entry:
+                        raise RegistryFormatError(f"conflicting duplicate prefix: {network}")
+                    entries[key] = entry
+        except csv.Error as exc:
+            raise RegistryFormatError(f"malformed CSV record: {exc}") from exc
 
         if not entries:
             raise RegistryFormatError("registry contains no address blocks")

@@ -48,9 +48,13 @@ def normalize_iana_csv(raw: bytes, family: str) -> tuple[bytes, dict[str, Any]]:
         raise SourceCSVError(f"malformed source CSV: {exc}") from exc
     if fieldnames is None:
         raise SourceCSVError("source CSV has no header")
-    if len(fieldnames) != len(set(fieldnames)):
+    normalized_headers = [name.strip() if name is not None else "" for name in fieldnames]
+    if any(not name for name in normalized_headers):
+        raise SourceCSVError("source CSV contains a blank column name")
+    if len(normalized_headers) != len(set(normalized_headers)):
         raise SourceCSVError("source CSV contains duplicate column names")
-    missing = set(COLUMNS) - set(fieldnames)
+    reader.fieldnames = normalized_headers
+    missing = set(COLUMNS) - set(normalized_headers)
     if missing:
         raise SourceCSVError(f"source CSV missing required columns: {sorted(missing)}")
 
