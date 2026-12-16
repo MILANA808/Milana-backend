@@ -31,8 +31,8 @@ jobs:
       - name: Install Chromium for Playwright
         run: python -m playwright install --with-deps chromium
       - name: Compile isolated proxy harness
-        run: python -m compileall -q tests/fixtures/connect_proxy.py tests/test_chromium_proxy_contract.py
+        run: python -m compileall -q tests/fixtures/connect_proxy.py tests/fixtures/dns_rebinding_proxy.py tests/test_chromium_proxy_contract.py tests/test_chromium_dns_rebinding.py
       - name: Run Chromium HTTP and HTTPS proxy contract tests
         env:
           AKSI_RUN_CHROMIUM_PROXY_TESTS: "1"
-        run: PYTHONPATH=. python -m unittest tests.test_chromium_proxy_contract -v
+        run: PYTHONPATH=. python -m unittest tests.test_chromium_proxy_contract tests.test_chromium_dns_rebinding -v
