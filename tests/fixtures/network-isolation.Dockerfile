@@ -1,10 +1,11 @@
-FROM mcr.microsoft.com/playwright/python:v1.66.0-noble
+FROM python:3.12-slim
 
+ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /app
 
-# The official versioned image already contains matching Chromium binaries
-# and browser OS dependencies. Install the matching Python package explicitly.
-RUN python -m pip install --no-cache-dir playwright==1.66.0 "cryptography>=42.0.0"
+# Keep the browser runtime isolated from the application's broad dependency set.
+RUN python -m pip install --no-cache-dir playwright==1.61.0 "cryptography>=42.0.0" \
+    && python -m playwright install --with-deps chromium
 
 COPY tests /app/tests
 ENV PYTHONPATH=/app
