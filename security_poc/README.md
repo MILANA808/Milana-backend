@@ -49,6 +49,24 @@ python -m unittest discover -s tests -p 'test_iana_registry.py' -v
 
 No third-party packages are required.
 
+## Local DNS wire-protocol rebinding integration
+
+`tests/fixtures/dns_rebinding_proxy.py` contains a minimal UDP DNS wire server, a DNS client that requests both A and AAAA records, and a test-only HTTP proxy. `tests/test_chromium_dns_rebinding.py` drives Chromium through that proxy.
+
+The scripted DNS server returns:
+1. First resolution: A = `127.0.0.1`, AAAA = no records. The test-only proxy explicitly permits this exact loopback address and connects to a disposable local HTTP upstream using the returned literal IP.
+2. Second resolution of the same hostname: A = `10.0.0.7`, AAAA = no records. The proxy rejects the complete answer set and returns HTTP 403 before opening an upstream connection.
+
+The test asserts two real UDP A queries and two real UDP AAAA queries, two distinct answer sets, successful first local connection, and denial of the second connection. This validates the fixture's DNS wire exchange and per-request resolution behavior.
+
+**Scope limits:** Chromium sends HTTP to the proxy; the proxy, not Chromium's OS resolver, sends DNS wire queries to the controlled DNS server. The loopback allow rule is an explicit test-only exception and must never be copied into production policy. This is not a production resolver, Envoy integration, DNSSEC validation, TTL/cache/CNAME test, TLS/CONNECT test, or OS-level egress-isolation proof. It demonstrates that this specific proxy fixture revalidates a real UDP DNS answer set on each request and refuses the scripted private address before connecting.
+
+The test is included in the opt-in GitHub Actions Chromium job and can be run with:
+
+```sh
+AKSI_RUN_CHROMIUM_PROXY_TESTS=1 PYTHONPATH=. python -m unittest tests.test_chromium_dns_rebinding -v
+```
+
 ## Scripted DNS rebinding contract fixture
 
 `tests/fixtures/controlled_resolver.py` is a deterministic in-memory test fixture. It returns successive complete synthetic A+AAAA answer sets for each request. `tests/test_controlled_resolver_contract.py` verifies that:
