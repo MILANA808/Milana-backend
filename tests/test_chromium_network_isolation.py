@@ -76,6 +76,16 @@ class ChromiumNetworkIsolationTests(unittest.TestCase):
         try:
             page = context.new_page()
             page.set_default_navigation_timeout(3000)
+
+            # First prove Chromium can reach the configured loopback proxy.
+            mediated = page.goto("http://proxy-check.aksi.test/", wait_until="commit")
+            self.assertIsNotNone(mediated)
+            self.assertEqual(mediated.status, 502)
+            self.assertEqual(proxy.requests, ["http://proxy-check.aksi.test/"])
+            proxy.requests.clear()
+
+            # This reserved TEST-NET address is explicitly bypassed, so Chromium
+            # attempts a direct route. The network namespace must make that fail.
             from playwright.sync_api import Error as PlaywrightError
             with self.assertRaises(PlaywrightError):
                 page.goto("http://192.0.2.1/", wait_until="commit")
