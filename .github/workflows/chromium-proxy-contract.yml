@@ -43,4 +43,5 @@ jobs:
           docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
             --pids-limit=256 --memory=2g --shm-size=1g \
             -e AKSI_NETWORK_ISOLATION_REQUIRED=1 \
+            -e AKSI_RUN_CHROMIUM_PROXY_TESTS=1 \
             aksi-chromium-network-isolation:test
