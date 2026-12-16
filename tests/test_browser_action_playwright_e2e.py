@@ -151,6 +151,40 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             )
             assert replay.status_code == 403, replay.text
             assert await page.locator("#status").inner_text() == "clicked"
+
+            # A separately granted approval must stop working immediately
+            # after the task owner revokes it, even before browser execution.
+            second_requested = await client.post(
+                f"{base}/approval",
+                headers=owner,
+                json={
+                    "action": "browser.click",
+                    "selector": "#pay",
+                    "approver_id": reviewer_user["id"],
+                },
+            )
+            assert second_requested.status_code == 200, second_requested.text
+            second_approval_id = second_requested.json()["approval"]["id"]
+            second_granted = await client.post(
+                f"/api/core/tasks/{task_id}/approval/{second_approval_id}/grant",
+                headers=reviewer,
+            )
+            assert second_granted.status_code == 200, second_granted.text
+            revoked = await client.post(
+                f"/api/core/tasks/{task_id}/approval/{second_approval_id}/revoke",
+                headers=owner,
+            )
+            assert revoked.status_code == 200, revoked.text
+            revoked_execution = await client.post(
+                f"{base}/click",
+                headers=owner,
+                json={
+                    "selector": "#pay",
+                    "approval_token": second_granted.json()["token"],
+                },
+            )
+            assert revoked_execution.status_code == 403, revoked_execution.text
+            assert await page.locator("#status").inner_text() == "clicked"
         finally:
             if session_id and session_id in browser_agent._SESSIONS:
                 closed = await client.delete(base, headers=owner)
