@@ -49,6 +49,20 @@ python -m unittest discover -s tests -p 'test_iana_registry.py' -v
 
 No third-party packages are required.
 
+## Scripted DNS rebinding contract fixture
+
+`tests/fixtures/controlled_resolver.py` is a deterministic in-memory test fixture. It returns successive complete synthetic A+AAAA answer sets for each request. `tests/test_controlled_resolver_contract.py` verifies that:
+- a new request obtains a fresh answer set;
+- a hostname changing from a permitted public test address to a private address is rejected on the next request;
+- mixed A/AAAA sets are rejected as a whole;
+- a dual-stack public test set is retained by the planner.
+
+This fixture is not a DNS server and does not send DNS wire queries. It does not test DNS TTLs, caching, CNAME chains, resolver implementation, Chromium resolver behavior, or a real proxy's DNS integration. It tests only that the planner's caller revalidates each synthetic complete answer set. Run it with:
+
+```sh
+python -m unittest tests.test_controlled_resolver_contract -v
+```
+
 ## Optional local Chromium proxy protocol test
 
 The separate opt-in test `tests/test_chromium_proxy_contract.py` runs in the GitHub Actions workflow **AKSI Chromium Proxy Contract**. It starts disposable loopback HTTP and HTTPS upstream servers, generates a temporary self-signed certificate, and starts the test-only `tests/fixtures/connect_proxy.py` proxy. The proxy maps only exact synthetic `aksi.test:port` authorities to those local upstreams.
