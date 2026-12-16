@@ -21,6 +21,7 @@ class FakePage:
             "type": "",
             "name": "",
             "aria_label": "",
+            "aria_disabled": "",
             "aria_controls": "",
             "aria_expanded": "",
             "aria_pressed": "",
