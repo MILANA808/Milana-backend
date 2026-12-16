@@ -49,6 +49,16 @@ python -m unittest discover -s tests -p 'test_iana_registry.py' -v
 
 No third-party packages are required.
 
+## Chromium direct-egress isolation smoke test
+
+`tests/fixtures/network-isolation.Dockerfile` builds a separate minimal Playwright/Chromium test image. CI runs it with Docker `--network none`, drops Linux capabilities, and applies process/memory limits. Inside that network namespace the test asserts that only the loopback interface exists and that a TCP connection to the reserved documentation address `192.0.2.1` has no route.
+
+The Chromium test first proves that the configured loopback HTTP proxy is reachable. It then configures an explicit proxy-bypass exception for `192.0.2.1` and attempts a direct navigation to that reserved TEST-NET address. The navigation must fail and the proxy must record no request for the bypassed target. No public third-party host is contacted.
+
+This is evidence that the disposable test container has no non-loopback network interface and that Chromium cannot reach the reserved test address through a direct bypass in that namespace. It does **not** prove production host firewall policy, isolation of a real browser deployment, proxy-to-upstream egress, Envoy behavior, or a full default-deny deployment topology. The proxy and browser run in the same container for this test; the local loopback services remain mutually reachable.
+
+CI builds the isolated image from the pinned Playwright Python package version declared in `tests/fixtures/network-isolation.Dockerfile`; the base OS image and apt packages are not pinned by digest, so this is not yet a bit-for-bit reproducible image build.
+
 ## Local DNS wire-protocol rebinding integration
 
 `tests/fixtures/dns_rebinding_proxy.py` contains a minimal UDP DNS wire server, a DNS client that requests both A and AAAA records, and a test-only HTTP proxy. `tests/test_chromium_dns_rebinding.py` drives Chromium through that proxy.
