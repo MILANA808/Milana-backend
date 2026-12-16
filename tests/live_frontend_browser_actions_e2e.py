@@ -273,7 +273,13 @@ def main():
                     owner.wait_for_function(
                         "() => document.querySelector('#approvalDetails').textContent.includes('Нет ожидающих')"
                     )
-                    reviewer.locator("#load").click()
+                    with reviewer.expect_response(
+                        lambda response: response.url.endswith(f"/api/core/tasks/{TASK_ID}/approval/{first_id}")
+                        and response.request.method == "GET"
+                    ) as revoked_response:
+                        reviewer.locator("#load").click()
+                    revoked_record = revoked_response.value.json()["approval"]
+                    assert revoked_record["status"] == "REVOKED"
                     reviewer.wait_for_function(
                         "() => document.querySelector('#details').textContent.includes('REVOKED')"
                     )
@@ -282,9 +288,18 @@ def main():
                     second = create_owner_request(first_id)
                     second_id = second["approval_id"]
                     reviewer.locator("#approvalId").fill(second_id)
-                    reviewer.locator("#load").click()
+                    with reviewer.expect_response(
+                        lambda response: response.url.endswith(f"/api/core/tasks/{TASK_ID}/approval/{second_id}")
+                        and response.request.method == "GET"
+                    ) as second_response:
+                        reviewer.locator("#load").click()
+                    second_record = second_response.value.json()["approval"]
+                    assert second_record["id"] == second_id
+                    assert second_record["status"] == "PENDING"
+                    details = second_record
                     reviewer.wait_for_function(
-                        "() => document.querySelector('#details').textContent.includes('target_intent_digest')"
+                        "(approvalId) => JSON.parse(document.querySelector('#details').textContent).id === approvalId",
+                        second_id,
                     )
                     details = json.loads(reviewer.locator("#details").inner_text())
                     assert details["binding"]["target_intent"]["visible_text"] == "Pay"
@@ -370,12 +385,17 @@ def main():
                         lambda: httpx.get(FRONTEND_ORIGIN + "/__aksi_test_state__", timeout=2).json()["clicks"] == 1,
                         "The live browser target was not clicked exactly once",
                     )
-                    reviewer.locator("#load").click()
-                    reviewer.wait_for_function(
-                        "() => document.querySelector('#details').textContent.includes('CONSUMED')"
-                    )
-                    final_record = json.loads(reviewer.locator("#details").inner_text())
+                    with reviewer.expect_response(
+                        lambda response: response.url.endswith(f"/api/core/tasks/{TASK_ID}/approval/{second_id}")
+                        and response.request.method == "GET"
+                    ) as consumed_response:
+                        reviewer.locator("#load").click()
+                    final_record = consumed_response.value.json()["approval"]
                     assert final_record["status"] == "CONSUMED"
+                    reviewer.wait_for_function(
+                        "(approvalId) => JSON.parse(document.querySelector('#details').textContent).id === approvalId && JSON.parse(document.querySelector('#details').textContent).status === 'CONSUMED'",
+                        second_id,
+                    )
                     print(
                         "PASS: two isolated Chromium contexts + live FastAPI/SQLite auth and approvals; "
                         "pending revocation; URL, ancestor-context and visible-label tamper rejection; concurrent duplicate "
