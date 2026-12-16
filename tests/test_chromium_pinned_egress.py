@@ -65,35 +65,38 @@ class ChromiumPinnedEgressTests(unittest.TestCase):
                 return Decision(True, "explicit_test_loopback_fixture", normalized)
             return Decision(False, "test_private_destination_denied", normalized)
 
-        resources = None
-
         async def exercise_browser():
-            nonlocal resources
             resources = await launch_pinned_browser(
                 headless=True,
                 proxy_factory=lambda: PinnedEgressProxy(resolver=resolver),
             )
-            page = resources["page"]
-            response = await page.goto("http://aksi.test/", wait_until="domcontentloaded")
-            self.assertIsNotNone(response)
-            self.assertEqual(response.status, 200)
-            self.assertIn("pinned-egress-ok", await page.locator("body").inner_text())
+            try:
+                page = resources["page"]
+                response = await page.goto("http://aksi.test/", wait_until="domcontentloaded")
+                self.assertIsNotNone(response)
+                self.assertEqual(response.status, 200)
+                self.assertIn("pinned-egress-ok", await page.locator("body").inner_text())
 
-            blocked = await page.goto(
-                "http://aksi.test/redirect-private",
-                wait_until="domcontentloaded",
-            )
-            self.assertIsNotNone(blocked)
-            self.assertEqual(blocked.status, 403)
+                blocked = await page.goto(
+                    "http://aksi.test/redirect-private",
+                    wait_until="domcontentloaded",
+                )
+                self.assertIsNotNone(blocked)
+                self.assertEqual(blocked.status, 403)
+                return resources["proxy"].observations
+            finally:
+                await resources["context"].close()
+                await resources["browser"].close()
+                await resources["pw"].stop()
+                resources["proxy"].close()
 
         try:
             with patch(
                 "security_poc.egress_contract.evaluate_answer_set",
                 side_effect=fixture_policy,
             ):
-                asyncio.run(exercise_browser())
+                observations = asyncio.run(exercise_browser())
 
-            observations = resources["proxy"].observations
             self.assertTrue(observations, "Chromium did not traverse the pinned proxy")
             self.assertEqual(observations[0]["hostname"], "aksi.test")
             self.assertEqual(observations[0]["connect_ip"], "127.0.0.1")
@@ -104,13 +107,6 @@ class ChromiumPinnedEgressTests(unittest.TestCase):
                 observations,
             )
         finally:
-            if resources is not None:
-                async def cleanup():
-                    await resources["context"].close()
-                    await resources["browser"].close()
-                    await resources["pw"].stop()
-                asyncio.run(cleanup())
-                resources["proxy"].close()
             upstream.shutdown()
             upstream.server_close()
             upstream_thread.join(timeout=3)
