@@ -225,6 +225,9 @@ def main():
                     session_payload = session_response.value.json()
                     session_id = session_payload["session_id"]
                     owner.wait_for_function(
+                        "() => document.querySelector('#browserStatus').textContent.includes('NAVIGATING')"
+                    )
+                    owner.wait_for_function(
                         "() => document.querySelector('#browserStatus').textContent.includes('READY')"
                     )
 
