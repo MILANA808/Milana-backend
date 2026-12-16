@@ -92,6 +92,29 @@ async def _run_browser_approval_e2e(monkeypatch, tmp_path):
             assert requested.status_code == 200, requested.text
             approval_id = requested.json()["approval"]["id"]
 
+            # Reviewer can independently fetch the persisted exact binding in
+            # their own authenticated session; requester and attacker cannot.
+            reviewer_view = await client.get(
+                f"/api/core/tasks/{task_id}/approval/{approval_id}",
+                headers=reviewer,
+            )
+            assert reviewer_view.status_code == 200, reviewer_view.text
+            assert reviewer_view.json()["approval"]["binding"] == requested.json()["binding"]
+            assert "token" not in reviewer_view.json()["approval"]
+            assert "token_hash" not in reviewer_view.json()["approval"]
+
+            owner_view = await client.get(
+                f"/api/core/tasks/{task_id}/approval/{approval_id}",
+                headers=owner,
+            )
+            assert owner_view.status_code == 404, owner_view.text
+
+            attacker_view = await client.get(
+                f"/api/core/tasks/{task_id}/approval/{approval_id}",
+                headers=attacker,
+            )
+            assert attacker_view.status_code == 404, attacker_view.text
+
             attacker_grant = await client.post(
                 f"/api/core/tasks/{task_id}/approval/{approval_id}/grant",
                 headers=attacker,
