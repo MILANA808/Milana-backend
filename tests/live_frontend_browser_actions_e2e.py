@@ -303,7 +303,7 @@ def main():
                     revoked_record = revoked_response.value.json()["approval"]
                     assert revoked_record["status"] == "REVOKED"
                     reviewer.wait_for_function(
-                        "() => document.querySelector('#details').textContent.includes('REVOKED')"
+                        "() => JSON.parse(document.querySelector('#details').textContent).status === 'CONSUMED'"
                     )
                     assert reviewer.locator("#grant").is_disabled()
 
