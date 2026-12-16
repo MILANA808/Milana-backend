@@ -88,6 +88,16 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
         )
         assert request.status_code == 200, request.text
         approval_id = request.json()["approval"]["id"]
+        assert request.json()["binding"] == {
+            "version": 1,
+            "task_id": "task-api-browser",
+            "session_id": "api-session",
+            "page_url": "https://example.com/checkout",
+            "action": "browser.click",
+            "selector": "#pay",
+            "text": None,
+            "submit": False,
+        }
 
         denied = client.post(
             f"/api/core/tasks/task-api-browser/approval/{approval_id}/grant",
