@@ -158,3 +158,33 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
         )
         assert replay.status_code == 403, replay.text
         assert len(page.clicked) == 1
+
+        # A fresh grant can be revoked by the task owner before execution.
+        second_request = client.post(
+            "/api/agent/browser/sessions/api-session/approval",
+            headers={"Authorization": "Bearer owner-token"},
+            json={
+                "action": "browser.click",
+                "selector": "#pay",
+                "approver_id": "reviewer",
+            },
+        )
+        assert second_request.status_code == 200, second_request.text
+        second_approval_id = second_request.json()["approval"]["id"]
+        second_grant = client.post(
+            f"/api/core/tasks/task-api-browser/approval/{second_approval_id}/grant",
+            headers={"Authorization": "Bearer reviewer-token"},
+        )
+        assert second_grant.status_code == 200, second_grant.text
+        revoked = client.post(
+            f"/api/core/tasks/task-api-browser/approval/{second_approval_id}/revoke",
+            headers={"Authorization": "Bearer owner-token"},
+        )
+        assert revoked.status_code == 200, revoked.text
+        revoked_use = client.post(
+            "/api/agent/browser/sessions/api-session/click",
+            headers={"Authorization": "Bearer owner-token"},
+            json={"selector": "#pay", "approval_token": second_grant.json()["token"]},
+        )
+        assert revoked_use.status_code == 403, revoked_use.text
+        assert len(page.clicked) == 1
