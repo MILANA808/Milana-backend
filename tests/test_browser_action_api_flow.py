@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
@@ -206,3 +209,39 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
         )
         assert revoked_use.status_code == 403, revoked_use.text
         assert len(page.clicked) == 1
+
+        # Two simultaneous HTTP requests carrying the same one-time token
+        # must result in exactly one browser action.
+        third_request = client.post(
+            "/api/agent/browser/sessions/api-session/approval",
+            headers={"Authorization": "Bearer owner-token"},
+            json={
+                "action": "browser.click",
+                "selector": "#pay",
+                "approver_id": "reviewer",
+            },
+        )
+        assert third_request.status_code == 200, third_request.text
+        third_approval_id = third_request.json()["approval"]["id"]
+        third_grant = client.post(
+            f"/api/core/tasks/task-api-browser/approval/{third_approval_id}/grant",
+            headers={"Authorization": "Bearer reviewer-token"},
+        )
+        assert third_grant.status_code == 200, third_grant.text
+        concurrent_token = third_grant.json()["token"]
+
+        barrier = Barrier(2)
+
+        def execute_same_token():
+            barrier.wait(timeout=5)
+            return client.post(
+                "/api/agent/browser/sessions/api-session/click",
+                headers={"Authorization": "Bearer owner-token"},
+                json={"selector": "#pay", "approval_token": concurrent_token},
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            concurrent_results = list(pool.map(lambda _: execute_same_token(), range(2)))
+
+        assert sorted(response.status_code for response in concurrent_results) == [200, 403]
+        assert len(page.clicked) == 2, "one concurrent token must produce exactly one click"
