@@ -135,6 +135,18 @@ def test_two_party_browser_approval_api_flow(monkeypatch, tmp_path):
         assert granted.status_code == 200, granted.text
         token = granted.json()["token"]
 
+        # A navigation after approval changes the bound page URL. The same
+        # token must not authorize the formerly approved selector on a new page.
+        page.url = "https://example.com/changed-destination"
+        changed_page = client.post(
+            "/api/agent/browser/sessions/api-session/click",
+            headers={"Authorization": "Bearer owner-token"},
+            json={"selector": "#pay", "approval_token": token},
+        )
+        assert changed_page.status_code == 403, changed_page.text
+        assert page.clicked == []
+        page.url = "https://example.com/checkout"
+
         mismatched = client.post(
             "/api/agent/browser/sessions/api-session/click",
             headers={"Authorization": "Bearer owner-token"},
