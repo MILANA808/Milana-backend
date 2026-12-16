@@ -325,6 +325,9 @@ def main():
                             and response.request.method == "POST"
                         ) as click_response:
                             owner.locator("#executeApprovedAction").click()
+                        owner.wait_for_function(
+                            "() => !document.querySelector('#executeApprovedAction').disabled"
+                        )
                         return click_response.value
 
                     def live_browser_text() -> str:
