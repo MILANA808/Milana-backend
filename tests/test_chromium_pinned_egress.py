@@ -47,11 +47,11 @@ class _FixtureHandler(BaseHTTPRequestHandler):
 @unittest.skipUnless(RUN_TESTS, "requires isolated Chromium proxy CI container")
 class ChromiumPinnedEgressTests(unittest.TestCase):
     def test_chromium_http_and_redirect_use_pinned_tcp_connector(self):
-        upstream = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
+        upstream = ThreadingHTTPServer(("127.0.0.1", 80), _FixtureHandler)
         upstream.requests = []
         upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
         upstream_thread.start()
-        port = upstream.server_address[1]
+        port = 80
 
         def resolver(hostname, requested_port):
             if hostname == "aksi.test" and requested_port == port:
@@ -88,7 +88,7 @@ class ChromiumPinnedEgressTests(unittest.TestCase):
                 )
                 context = browser.new_context()
                 page = context.new_page()
-                response = page.goto(f"http://aksi.test:{port}/", wait_until="domcontentloaded")
+                response = page.goto("http://aksi.test/", wait_until="domcontentloaded")
                 self.assertIsNotNone(response)
                 self.assertEqual(response.status, 200)
                 self.assertIn("pinned-egress-ok", page.locator("body").inner_text())
@@ -96,7 +96,7 @@ class ChromiumPinnedEgressTests(unittest.TestCase):
                 # A redirect to a private address is re-resolved and rejected
                 # before open_pinned_tcp can dial it.
                 blocked = page.goto(
-                    f"http://aksi.test:{port}/redirect-private",
+                    "http://aksi.test/redirect-private",
                     wait_until="domcontentloaded",
                 )
                 self.assertIsNotNone(blocked)
