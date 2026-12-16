@@ -35,7 +35,10 @@ async def launch_pinned_browser(
                 "--proxy-bypass-list=<-loopback>",
             ],
         )
-        context = await browser.new_context(ignore_https_errors=ignore_https_errors)
+        # Keep Chromium's normal certificate and hostname validation enabled.
+        # Tests that use a disposable self-signed fixture must opt in on their
+        # own isolated BrowserContext rather than weakening the shared launcher.
+        context = await browser.new_context()
         page = await context.new_page()
         if route_handler is not None:
             await page.route("**/*", route_handler)
