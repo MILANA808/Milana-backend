@@ -11,6 +11,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -122,7 +123,7 @@ def main():
         task_store.init()
         owner_user = db_sqlite.register_user(OWNER_NAME, PASSWORD)
         reviewer_user = db_sqlite.register_user(REVIEWER_NAME, PASSWORD)
-        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).isoformat()
         task_store.save({
             "id": TASK_ID,
             "owner_id": owner_user["id"],
@@ -358,6 +359,9 @@ def main():
                         "requests yielded one 200, one 403, and exactly one real click."
                     )
                     owner.locator("#browserClose").click()
+                    owner.wait_for_function(
+                        "() => document.querySelector('#browserStatus').textContent.includes('браузер закрыт')"
+                    )
                 finally:
                     owner_context.close()
                     reviewer_context.close()
