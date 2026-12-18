@@ -103,6 +103,13 @@ def _sse_response(body: ChatBody, session_id: str) -> StreamingResponse:
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+@router.get("/api/chat/status")
+async def chat_status():
+    """Disclose the configured inference mode without exposing secrets."""
+    from app.core.llm import generation_status
+    return generation_status()
+
+
 @router.post("/api/chat/history/backup/export")
 async def export_history_backup(body: HistoryBackupExportRequest):
     """Export a conversation addressed by its high-entropy bearer session ID."""
