@@ -87,6 +87,30 @@ async def _ollama(message: str, hist: List[dict], ctx: str) -> str:
         return ""
 
 
+def _generation_mode() -> str:
+    """Return the explicitly selected inference mode; safe default is offline."""
+    value = os.getenv("AKSI_GENERATION_MODE", "offline").strip().lower()
+    return value if value in {"offline", "ollama", "auto"} else "offline"
+
+
+def generation_status() -> dict:
+    mode = _generation_mode()
+    return {
+        "mode": mode,
+        "paid_api_providers_enabled": mode == "auto",
+        "local_ollama_enabled": mode in {"ollama", "auto"},
+        "free_of_paid_api_dependencies": mode != "auto",
+        "model_generation_configured": mode in {"ollama", "auto"},
+        "note": (
+            "Offline knowledge and deterministic tools only; no generative model is called."
+            if mode == "offline" else
+            "Only a locally hosted Ollama model is enabled; no paid API is called."
+            if mode == "ollama" else
+            "Paid API providers may be called when configured, followed by local Ollama."
+        ),
+    }
+
+
 async def generate(
     message: str,
     session_id: Optional[str] = None,
@@ -112,11 +136,15 @@ async def generate(
     msgs = _messages(message, hist, ctx)
 
     raw = ""
-    if XAI_API_KEY:
-        raw = await _chat_openai_compatible("https://api.x.ai/v1", XAI_API_KEY, XAI_MODEL, msgs)
-    if not raw and OPENAI_API_KEY:
-        raw = await _chat_openai_compatible("https://api.openai.com/v1", OPENAI_API_KEY, OPENAI_MODEL, msgs)
-    if not raw:
+    generation_mode = _generation_mode()
+    # The default is deliberately offline: no paid API is called unless the
+    # operator explicitly opts into "auto". "ollama" enables only a local model.
+    if generation_mode == "auto":
+        if XAI_API_KEY:
+            raw = await _chat_openai_compatible("https://api.x.ai/v1", XAI_API_KEY, XAI_MODEL, msgs)
+        if not raw and OPENAI_API_KEY:
+            raw = await _chat_openai_compatible("https://api.openai.com/v1", OPENAI_API_KEY, OPENAI_MODEL, msgs)
+    if not raw and generation_mode in {"auto", "ollama"}:
         raw = await _ollama(message, hist, ctx)
 
     memory.append(sid, "user", message)
@@ -128,12 +156,14 @@ async def generate(
     idb = identity_block()
     # Useful offline fallback: include a matched fact when one exists, never pretend it is a trained LLM.
     if fact:
-        fallback = f"{fact}\n\nГенеративная модель сейчас недоступна; это ответ локальной базы AKSI, а не свободная генерация."
+        fallback = f"{fact}\n\nИсточник: локальная база AKSI. Режим: {generation_mode}. Это не свободная генерация нейросети."
     else:
         fallback = (
-            f"Слышу: «{message[:160]}». Сейчас генеративная модель недоступна. "
-            f"Ядро памяти и API доступны отдельно; для свободной генерации настройте XAI_API_KEY / "
-            f"OPENAI_API_KEY или подключите Ollama (модель: {OLLAMA_MODEL}). DID: {idb.get('did')}."
+            f"Запрос принят: «{message[:160]}». Сейчас AKSI работает в режиме «{generation_mode}» "
+            "без доступной генеративной модели. Я не буду выдавать догадку за проверенный ответ. "
+            "Могу выполнять доступные детерминированные операции, искать источники через интернет-шлюз "
+            "и сохранять контекст этой сессии. Для свободной генерации в бесплатном режиме потребуется "
+            "отдельно развернуть совместимую локальную open-source модель на доступном устройстве."
         )
     memory.append(sid, "assistant", fallback)
     yield fallback + f"\n\nSHA-256 digest (not a signature): {sign_short(fallback)}"
