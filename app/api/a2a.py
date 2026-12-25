@@ -50,7 +50,7 @@ def _agent_card() -> Dict[str, Any]:
             "stateTransitionHistory": False,
         },
         "defaultInputModes": ["text/plain"],
-        "defaultOutputModes": ["text/plain", "application/json"],
+        "defaultOutputModes": ["text/plain"],
         "skills": [
             {
                 "id": "evidence-aware-reasoning",
@@ -66,7 +66,7 @@ def _agent_card() -> Dict[str, Any]:
                 "name": "Bounded arithmetic",
                 "description": "Evaluates a restricted arithmetic grammar without Python eval or unbounded expressions.",
                 "tags": ["math", "calculation", "verification"],
-                "examples": ["Calculate (125 * 8) / 5"],
+                "examples": ["(125 * 8) / 5"],
                 "inputModes": ["text/plain"],
                 "outputModes": ["text/plain", "application/json"],
             },
