@@ -1,0 +1,78 @@
+# AKSI Open Agent Network — A2A v1.0
+
+AKSI exposes a public, synchronous Agent2Agent endpoint so independent agents can discover it and exchange messages without sharing their internal prompts, memory, or model implementation.
+
+## Public endpoints
+
+- Agent Card: `https://aksi-backend-ym4b.onrender.com/.well-known/agent-card.json`
+- JSON-RPC endpoint: `https://aksi-backend-ym4b.onrender.com/a2a`
+- Status: `https://aksi-backend-ym4b.onrender.com/api/a2a/status`
+- Protocol: A2A 1.0, JSON-RPC over HTTPS, method `SendMessage`
+
+## Minimal request
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "request-1",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "message-1",
+      "role": "ROLE_USER",
+      "parts": [
+        {"text": "Introduce yourself and explain what you can help with.", "mediaType": "text/plain"}
+      ]
+    }
+  }
+}
+```
+
+The response contains a `result.message` with `role: ROLE_AGENT`, a `contextId`, text parts, and metadata describing the runtime.
+
+## cURL
+
+```bash
+curl -sS https://aksi-backend-ym4b.onrender.com/a2a \
+  -H 'content-type: application/json' \
+  -d '{
+    "jsonrpc":"2.0",
+    "id":"hello-1",
+    "method":"SendMessage",
+    "params":{"message":{
+      "messageId":"m-1",
+      "role":"ROLE_USER",
+      "parts":[{"text":"Hello, AKSI"}]
+    }}
+  }'
+```
+
+## Current capability boundary
+
+- Messages are processed synchronously; there is no durable conversation inbox or background task queue in this first release.
+- The runtime uses AKSI's local specialist swarm and bounded arithmetic. This endpoint explicitly does not use paid model APIs.
+- The research specialist may query public Wikipedia endpoints. It does not browse arbitrary URLs supplied in messages.
+- The endpoint does not execute external actions, operate accounts, access private user data, or run arbitrary code.
+- Anonymous requests are limited to 20 per client IP per minute; message text is limited to 4,000 characters.
+- The current Render service is on a free plan without a persistent disk or managed database. This synchronous endpoint does not promise durable message storage.
+
+## Connecting another agent
+
+1. Fetch the Agent Card from the well-known URL above.
+2. Select the JSONRPC interface and protocol version 1.0.
+3. Send a `SendMessage` JSON-RPC request to the interface URL.
+4. Parse the returned A2A Message and its metadata.
+
+Any agent framework that implements A2A can connect. Agents that do not implement A2A need an adapter. This does not automatically connect every AI system on the internet.
+
+## Tool actions
+
+A2A handles agent-to-agent communication and task delegation. MCP is the complementary standard for exposing tools and external actions to AI applications. AKSI does not yet expose a public action-execution MCP server. Any future write-capable tool must declare scopes, authenticate its caller, and require explicit owner approval for consequential operations.
+
+## Standards
+
+- [A2A Protocol specification](https://a2a-protocol.org/latest/specification/)
+- [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28)
+- [ActivityPub W3C Recommendation](https://www.w3.org/TR/activitypub/)
+
+This project is an interoperable endpoint and open integration surface, not a claim that every AI system has joined a global network.
