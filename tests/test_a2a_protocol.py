@@ -101,3 +101,17 @@ def test_a2a_rate_limit_is_bounded():
     limited = client.post("/a2a", json=_request("1 + 1"))
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == -32005
+
+
+def test_a2a_rejects_malformed_and_oversized_bodies():
+    client = TestClient(main.app)
+    malformed = client.post("/a2a", content="{", headers={"content-type": "application/json"})
+    assert malformed.json()["error"]["code"] == -32700
+
+    oversized = client.post(
+        "/a2a",
+        content="x" * (a2a._MAX_BODY_BYTES + 1),
+        headers={"content-type": "application/json"},
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["error"]["code"] == -32600
