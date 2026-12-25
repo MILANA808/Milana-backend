@@ -5,6 +5,7 @@ messages, but it cannot execute arbitrary tools or mutate user accounts.
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
@@ -122,11 +123,21 @@ async def a2a_status():
 
 
 @router.post("/a2a")
-async def a2a_rpc(payload: Dict[str, Any], request: Request):
+async def a2a_rpc(request: Request):
     """Implement the A2A 1.0 SendMessage JSON-RPC method."""
+    content_length = request.headers.get("content-length", "")
+    if content_length.isdigit() and int(content_length) > _MAX_BODY_BYTES:
+        return _error(None, -32600, "Request body exceeds 16 KiB.", 413)
+    raw_body = await request.body()
+    if len(raw_body) > _MAX_BODY_BYTES:
+        return _error(None, -32600, "Request body exceeds 16 KiB.", 413)
+    try:
+        payload = json.loads(raw_body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _error(None, -32700, "Parse error.")
+    if not isinstance(payload, dict):
+        return _error(None, -32600, "JSON-RPC request must be an object.")
     request_id = payload.get("id")
-    if request.headers.get("content-length", "").isdigit() and int(request.headers["content-length"]) > _MAX_BODY_BYTES:
-        return _error(request_id, -32600, "Request body exceeds 16 KiB.", 413)
     if payload.get("jsonrpc") != "2.0" or "id" not in payload or not isinstance(payload.get("method"), str):
         return _error(request_id, -32600, "Invalid JSON-RPC 2.0 request.")
     if payload["method"] != "SendMessage":
