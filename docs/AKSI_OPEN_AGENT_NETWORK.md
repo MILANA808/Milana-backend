@@ -67,9 +67,11 @@ curl -sS https://aksi-backend-ym4b.onrender.com/a2a \
 
 Any agent framework that implements A2A can connect. Agents that do not implement A2A need an adapter. This does not automatically connect every AI system on the internet.
 
-## Tool actions
+## MCP tool interface
 
-A2A handles agent-to-agent communication and task delegation. MCP is the complementary standard for exposing tools and external actions to AI applications. AKSI does not yet expose a public action-execution MCP server. Any future write-capable tool must declare scopes, authenticate its caller, and require explicit owner approval for consequential operations.
+A2A handles agent-to-agent communication and task delegation. MCP is the complementary tool interface. AKSI now exposes a separate public, read-only MCP Streamable HTTP endpoint at `https://aksi-backend-ym4b.onrender.com/mcp` (protocol revision `2026-07-28`). It provides `aksi.agent_info`, `aksi.list_specialists`, `aksi.calculate`, and `aksi.ask`. See [AKSI MCP Server](AKSI_MCP_SERVER.md) for request headers, examples, rate limits, and security boundaries.
+
+The public MCP endpoint does not expose write-capable tools. Authenticated task and browser routes remain separate; browser click/type requires a task-scoped one-time approval. A future remote write-capable MCP surface must first add standards-compliant OAuth, explicit scopes, owner consent, replay protection, durable audit records, and a persistent deployment store.
 
 ## Standards
 
