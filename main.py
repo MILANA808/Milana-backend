@@ -19,6 +19,24 @@ app = FastAPI(title="Milana-backend (AKSI)", description="AKSI Core · sovereign
 _origins=[x.strip() for x in os.getenv("AKSI_CORS_ORIGINS","https://milana808.github.io,http://localhost:8000,http://127.0.0.1:8000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
 
+@app.middleware("http")
+async def mcp_origin_guard(request, call_next):
+    """Reject untrusted Origin values before CORS handles even preflight requests."""
+    if request.url.path == "/mcp":
+        origin = request.headers.get("origin")
+        if origin:
+            configured = os.getenv("AKSI_MCP_ALLOWED_ORIGINS", os.getenv(
+                "AKSI_CORS_ORIGINS",
+                "https://milana808.github.io,http://localhost:8000,http://127.0.0.1:8000",
+            ))
+            allowed = {item.strip().rstrip("/") for item in configured.split(",") if item.strip()}
+            if origin.rstrip("/") not in allowed:
+                return JSONResponse(
+                    status_code=403,
+                    content={"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": "Origin is not allowed."}},
+                )
+    return await call_next(request)
+
 def optional_router(module, attr="router"):
     try:
         m=__import__(module,fromlist=[attr]); return getattr(m,attr),True
