@@ -1,6 +1,9 @@
 name: AKSI A2A Live Smoke
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/a2a-live-smoke.yml"
   push:
     branches: [main]
     paths:
@@ -13,9 +16,18 @@ permissions:
   contents: read
 
 jobs:
-  live-a2a:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse workflow YAML
+        run: ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/a2a-live-smoke.yml"); puts "workflow YAML parsed"'
+
+  live-a2a:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Wait for deployed A2A endpoint
         shell: bash
