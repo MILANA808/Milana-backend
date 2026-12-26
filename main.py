@@ -19,6 +19,24 @@ app = FastAPI(title="Milana-backend (AKSI)", description="AKSI Core · sovereign
 _origins=[x.strip() for x in os.getenv("AKSI_CORS_ORIGINS","https://milana808.github.io,http://localhost:8000,http://127.0.0.1:8000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
 
+@app.middleware("http")
+async def mcp_origin_guard(request, call_next):
+    """Reject untrusted Origin values before CORS handles even preflight requests."""
+    if request.url.path == "/mcp":
+        origin = request.headers.get("origin")
+        if origin:
+            configured = os.getenv("AKSI_MCP_ALLOWED_ORIGINS", os.getenv(
+                "AKSI_CORS_ORIGINS",
+                "https://milana808.github.io,http://localhost:8000,http://127.0.0.1:8000",
+            ))
+            allowed = {item.strip().rstrip("/") for item in configured.split(",") if item.strip()}
+            if origin.rstrip("/") not in allowed:
+                return JSONResponse(
+                    status_code=403,
+                    content={"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": "Origin is not allowed."}},
+                )
+    return await call_next(request)
+
 def optional_router(module, attr="router"):
     try:
         m=__import__(module,fromlist=[attr]); return getattr(m,attr),True
@@ -27,7 +45,7 @@ def optional_router(module, attr="router"):
 
 ROUTERS=[]
 ROUTER_ERRORS={}
-for mod in ["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.a2a","app.api.web_gateway","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.opportunity","app.api.discovery","aksi_kernel"]:
+for mod in ["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.a2a","app.api.mcp","app.api.web_gateway","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.opportunity","app.api.discovery","aksi_kernel"]:
     r,ok=optional_router(mod)
     if ok and r is not None: app.include_router(r); ROUTERS.append(mod)
     else:
@@ -215,7 +233,7 @@ async def arxiv_search(q):
 
 @app.get("/")
 async def root():
-    return {"service":"Milana-backend (AKSI)","version":VERSION,"status":"running","architecture":"AKSI Core","modules":{"core":"app.api.core" in ROUTERS,"web_agent":"app.api.web_agent" in ROUTERS,"internet_gateway":"app.api.web_gateway" in ROUTERS,"browser_agent":"app.api.browser_agent" in ROUTERS,"opportunity_engine":"app.api.opportunity" in ROUTERS,"discovery_runtime":"app.api.discovery" in ROUTERS,"durable_tasks":TASK_STORE_AVAILABLE,"seal_middleware":SEAL_MIDDLEWARE},"try":["GET /health","GET /api/core/runtime","POST /api/agent/tasks","POST /api/discovery/plan","POST /api/discovery/observe","POST /api/opportunity/discover","GET /api/core/tasks/{id}/events","POST /api/core/tasks/{id}/approval"]}
+    return {"service":"Milana-backend (AKSI)","version":VERSION,"status":"running","architecture":"AKSI Core","modules":{"core":"app.api.core" in ROUTERS,"web_agent":"app.api.web_agent" in ROUTERS,"internet_gateway":"app.api.web_gateway" in ROUTERS,"browser_agent":"app.api.browser_agent" in ROUTERS,"opportunity_engine":"app.api.opportunity" in ROUTERS,"discovery_runtime":"app.api.discovery" in ROUTERS,"mcp_server":"app.api.mcp" in ROUTERS,"durable_tasks":TASK_STORE_AVAILABLE,"seal_middleware":SEAL_MIDDLEWARE},"try":["GET /health","GET /api/core/runtime","POST /api/agent/tasks","POST /api/discovery/plan","POST /api/discovery/observe","POST /api/opportunity/discover","POST /mcp","GET /api/mcp/status","GET /api/core/tasks/{id}/events","POST /api/core/tasks/{id}/approval"]}
 
 @app.get("/health")
 async def health():
@@ -250,6 +268,7 @@ async def readiness():
         "internet_gateway": "app.api.web_gateway" in ROUTERS,
         "browser_agent": "app.api.browser_agent" in ROUTERS,
         "discovery_runtime": "app.api.discovery" in ROUTERS,
+        "mcp_server": "app.api.mcp" in ROUTERS,
         "opportunity_engine": "app.api.opportunity" in ROUTERS,
         "durable_tasks": TASK_STORE_AVAILABLE,
     }
