@@ -14,6 +14,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import ClientDisconnect
 
 from app.core.agents import run_swarm
 from app.core.cognitive_runtime import safe_math
@@ -57,8 +58,8 @@ def _agent_card() -> Dict[str, Any]:
             {
                 "id": "evidence-aware-reasoning",
                 "name": "Evidence-aware reasoning",
-                "description": "Processes a question through AKSI's offline specialist swarm and labels limitations.",
-                "tags": ["reasoning", "evidence", "analysis", "offline"],
+                "description": "Processes a question through AKSI's local specialist swarm and labels runtime limitations.",
+                "tags": ["reasoning", "evidence", "analysis", "local"],
                 "examples": ["Analyze the trade-offs of two approaches."],
                 "inputModes": ["text/plain"],
                 "outputModes": ["text/plain"],
@@ -85,11 +86,37 @@ def _agent_card() -> Dict[str, Any]:
     }
 
 
-def _error(request_id: Any, code: int, message: str, status_code: int = 200) -> JSONResponse:
+def _error(
+    request_id: Any,
+    code: int,
+    message: str,
+    status_code: int = 200,
+    data: Dict[str, Any] | None = None,
+) -> JSONResponse:
+    error: Dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
     return JSONResponse(
         status_code=status_code,
-        content={"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}},
+        content={"jsonrpc": "2.0", "id": request_id, "error": error},
     )
+
+
+async def _read_limited_body(request: Request) -> bytes | None:
+    body = bytearray()
+    try:
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > _MAX_BODY_BYTES:
+                return None
+            body.extend(chunk)
+    except ClientDisconnect:
+        return b""
+    return bytes(body)
+
+
+def _supports_a2a_version(version: str) -> bool:
+    parts = version.split(".")
+    return len(parts) >= 2 and parts[0] == "1" and parts[1] == "0"
 
 
 def _allow_request(client_key: str) -> bool:
@@ -138,9 +165,11 @@ async def a2a_rpc(request: Request):
     content_length = request.headers.get("content-length", "")
     if content_length.isdigit() and int(content_length) > _MAX_BODY_BYTES:
         return _error(None, -32600, "Request body exceeds 16 KiB.", 413)
-    raw_body = await request.body()
-    if len(raw_body) > _MAX_BODY_BYTES:
+    raw_body = await _read_limited_body(request)
+    if raw_body is None:
         return _error(None, -32600, "Request body exceeds 16 KiB.", 413)
+    if not raw_body:
+        return _error(None, -32700, "Empty or disconnected request body.")
     try:
         payload = json.loads(raw_body)
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -150,11 +179,24 @@ async def a2a_rpc(request: Request):
     request_id = payload.get("id")
     if payload.get("jsonrpc") != "2.0" or "id" not in payload or not isinstance(payload.get("method"), str):
         return _error(request_id, -32600, "Invalid JSON-RPC 2.0 request.")
+    if "a2a-version" in request.headers:
+        requested_version = request.headers.get("a2a-version", "")
+    else:
+        requested_version = request.query_params.get("A2A-Version", "")
+    effective_version = requested_version or "0.3"
+    if not _supports_a2a_version(requested_version):
+        return _error(
+            request_id,
+            -32009,
+            f"A2A protocol version {effective_version} is not supported; supported version is 1.0.",
+            400,
+            {"requestedVersion": effective_version, "supportedVersions": ["1.0"]},
+        )
     if payload["method"] != "SendMessage":
         return _error(request_id, -32601, "Method not found. Supported method: SendMessage.")
     client_key = request.client.host if request.client else "unknown"
     if not _allow_request(client_key):
-        return _error(request_id, -32005, "Rate limit exceeded; retry after one minute.", 429)
+        return _error(request_id, -32010, "Rate limit exceeded; retry after one minute.", 429)
 
     params = payload.get("params")
     message = params.get("message") if isinstance(params, dict) else None
