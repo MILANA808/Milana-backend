@@ -140,6 +140,25 @@ jobs:
           print("MCP calculator passed:", result["structuredContent"]["result"])
           PY
 
+      - name: Verify MCP CORS preflight and reject hostile origins
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -D /tmp/mcp-cors-headers -o /dev/null \
+            -X OPTIONS \
+            -H 'Origin: https://milana808.github.io' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type,mcp-protocol-version,mcp-method,mcp-name' \
+            https://aksi-backend-ym4b.onrender.com/mcp
+          grep -iq '^access-control-allow-origin: https://milana808.github.io' /tmp/mcp-cors-headers
+          denied="$(curl --silent --show-error --max-time 20 -o /tmp/mcp-origin-denied.json -w '%{http_code}' \
+            -X OPTIONS \
+            -H 'Origin: https://attacker.example' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type,mcp-protocol-version,mcp-method' \
+            https://aksi-backend-ym4b.onrender.com/mcp || true)"
+          test "$denied" = "403"
+
       - name: Send safe arithmetic A2A message
         shell: bash
         run: |
