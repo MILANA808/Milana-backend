@@ -69,7 +69,7 @@ def _agent_card() -> Dict[str, Any]:
                 "tags": ["math", "calculation", "verification"],
                 "examples": ["(125 * 8) / 5"],
                 "inputModes": ["text/plain"],
-                "outputModes": ["text/plain", "application/json"],
+                "outputModes": ["text/plain"],
             },
             {
                 "id": "research-summary",
@@ -78,7 +78,7 @@ def _agent_card() -> Dict[str, Any]:
                 "tags": ["research", "sources", "summary"],
                 "examples": ["Find a concise sourced overview of the Turing machine."],
                 "inputModes": ["text/plain"],
-                "outputModes": ["text/plain", "application/json"],
+                "outputModes": ["text/plain"],
             },
         ],
     }
