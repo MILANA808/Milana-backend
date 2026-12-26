@@ -22,3 +22,5 @@ jobs:
         run: python -m unittest tests.test_web_gateway tests.test_discovery_api -v
       - name: A2A interoperability and safety tests
         run: python -m unittest tests.test_a2a_protocol -v
+      - name: MCP interoperability and safety tests
+        run: python -m unittest tests.test_mcp_protocol -v
