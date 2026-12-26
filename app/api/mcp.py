@@ -7,7 +7,10 @@ those remain behind the authenticated task/approval/browser APIs.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
+import re
 import os
 import time
 from collections import defaultdict, deque
@@ -80,6 +83,21 @@ def _tools() -> list[dict[str, Any]]:
                 "properties": {"expression": {"type": "string", "minLength": 1, "maxLength": 256}},
                 "required": ["expression"],
                 "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        },
+        {
+            "name": "aksi.verify_digest",
+            "title": "Verify a SHA-256 integrity digest",
+            "description": "Recomputes SHA-256 for supplied text and compares it with an expected digest. This verifies byte-content integrity only, not authorship, source authenticity, or factual truth.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "payload": {"type": "string", "maxLength": 12000},
+                    "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"}
+                },
+                "required": ["payload", "sha256"],
+                "additionalProperties": False
             },
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         },
@@ -179,6 +197,26 @@ async def _call_tool(name: str, arguments: Any, client_key: str) -> dict[str, An
         if value is None:
             return _text_result("Expression is outside AKSI's supported arithmetic grammar.", is_error=True)
         data = {"expression": expression, "result": value, "engine": "AKSI bounded arithmetic", "paid_models": False, "side_effects": False}
+        return _text_result(json.dumps(data, ensure_ascii=False), data)
+
+    if name == "aksi.verify_digest":
+        if set(arguments) != {"payload", "sha256"}:
+            return _text_result("Provide exactly two arguments: payload and sha256.", is_error=True)
+        payload = arguments.get("payload")
+        expected = arguments.get("sha256")
+        if not isinstance(payload, str) or len(payload) > 12_000:
+            return _text_result("Payload must be text of at most 12,000 characters.", is_error=True)
+        if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+            return _text_result("sha256 must be exactly 64 hexadecimal characters.", is_error=True)
+        actual = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        matches = hmac.compare_digest(actual, expected.lower())
+        data = {
+            "matches": matches,
+            "expected_sha256": expected.lower(),
+            "actual_sha256": actual,
+            "verification_scope": "content integrity only; not authorship, source authenticity, or factual truth",
+            "side_effects": False,
+        }
         return _text_result(json.dumps(data, ensure_ascii=False), data)
 
     if name == "aksi.ask":
