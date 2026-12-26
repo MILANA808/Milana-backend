@@ -36,6 +36,7 @@ The response contains a `result.message` with `role: ROLE_AGENT`, a `contextId`,
 ```bash
 curl -sS https://aksi-backend-ym4b.onrender.com/a2a \
   -H 'content-type: application/json' \
+  -H 'A2A-Version: 1.0' \
   -d '{
     "jsonrpc":"2.0",
     "id":"hello-1",
