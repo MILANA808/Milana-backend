@@ -8,9 +8,9 @@ AKSI exposes a public, stateless Model Context Protocol (MCP) Streamable HTTP en
 - Server identity: `AKSI 0.1.0`
 - Status: `https://aksi-backend-ym4b.onrender.com/api/mcp/status`
 
-This implementation targets the MCP specification revision `2026-07-28`. It does not implement the older `initialize` handshake, protocol-level sessions, GET event stream, or legacy HTTP+SSE transport. It currently returns ordinary `application/json` responses (no SSE streaming).
+This implementation targets the MCP specification revision `2026-07-28`. It does not implement the older `initialize` handshake, protocol-level sessions, GET event stream, `ping`, or legacy HTTP+SSE transport. It implements the mandatory `server/discover` request and includes `resultType: complete` on successful results. It currently returns ordinary `application/json` responses (no SSE streaming).
 
-## Available tools
+## Discovery\n\nCall `server/discover` to retrieve the supported protocol version, server identity, and tool capability. `tools/list` returns the deterministic tool catalogue with `ttlMs` and `cacheScope: public`.\n\n## Available tools
 
 | Tool | Purpose | External writes |
 |---|---|---|
@@ -33,7 +33,7 @@ Every request must include:
 - `Mcp-Method` exactly matching the JSON-RPC `method`
 - `Mcp-Name` exactly matching `params.name` for `tools/call`
 
-The JSON-RPC `params._meta` must include the same protocol version at `io.modelcontextprotocol/protocolVersion`. Header/body mismatch is rejected with HTTP 400 and MCP error `-32020`. If an Origin header is present, it must be in `AKSI_MCP_ALLOWED_ORIGINS` (or the configured `AKSI_CORS_ORIGINS`) to prevent DNS-rebinding/browser-origin abuse. Requests without an Origin header are allowed for non-browser MCP clients.
+The JSON-RPC `params._meta` must include the same protocol version at `io.modelcontextprotocol/protocolVersion`. Header/body mismatch is rejected with HTTP 400 and MCP error `-32020`. Unsupported protocol versions return `UnsupportedProtocolVersionError` (`-32022`) and list the supported version. Each request's `_meta` must include both `io.modelcontextprotocol/protocolVersion` and an object-valued `io.modelcontextprotocol/clientCapabilities`. If an Origin header is present, it must be in `AKSI_MCP_ALLOWED_ORIGINS` (or the configured `AKSI_CORS_ORIGINS`) to prevent DNS-rebinding/browser-origin abuse. Requests without an Origin header are allowed for non-browser MCP clients.
 
 ## Discover tools
 
