@@ -43,8 +43,11 @@ async def create_world_project(
     authorization: str | None = Header(None),
 ):
     owner_id = require_user(authorization)
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(422, "title must not be blank")
     try:
-        project = world_store.create(owner_id, body.title.strip(), body.description, body.snapshot)
+        project = world_store.create(owner_id, title, body.description, body.snapshot)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"ok": True, "project": project}
@@ -81,12 +84,15 @@ async def update_world_project(
     authorization: str | None = Header(None),
 ):
     owner_id = require_user(authorization)
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(422, "title must not be blank")
     try:
         project = world_store.update(
             project_id,
             owner_id,
             body.expected_version,
-            body.title.strip(),
+            title,
             body.description,
             body.snapshot,
         )
