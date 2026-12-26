@@ -17,7 +17,9 @@ BLOCK_PATTERNS = [(re.compile(r"как\s+(сделать|собрать).{0,40}(
 logger = logging.getLogger("aksi.bootstrap")
 app = FastAPI(title="Milana-backend (AKSI)", description="AKSI Core · sovereign AI · Infinity · browser · evidence · receipt", version=VERSION)
 _origins=[x.strip() for x in os.getenv("AKSI_CORS_ORIGINS","https://milana808.github.io,http://localhost:8000,http://127.0.0.1:8000").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware,allow_origins=_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
+# Keep browser access origin-scoped and expose only the API methods/headers used by AKSI.
+# A dedicated reviewer origin must be added explicitly through AKSI_CORS_ORIGINS.
+app.add_middleware(CORSMiddleware,allow_origins=_origins,allow_credentials=False,allow_methods=["GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS"],allow_headers=["Accept","Authorization","Content-Type","X-Admin-Token"])
 
 def optional_router(module, attr="router"):
     try:
