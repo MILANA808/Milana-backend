@@ -115,6 +115,7 @@ def get(project_id: str, owner_id: str) -> dict | None:
     if version is None:
         raise RuntimeError("world project version record is missing")
     result = dict(row)
+    result["version"] = int(row["current_version"])
     result["snapshot"] = json.loads(version["snapshot_json"])
     result["version_created_at"] = version["created_at"]
     return result
