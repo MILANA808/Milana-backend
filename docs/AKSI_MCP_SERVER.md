@@ -17,6 +17,7 @@ This implementation targets the MCP specification revision `2026-07-28`. It does
 | `aksi.agent_info` | Read AKSI's public identity, endpoints, and capability boundary | None |
 | `aksi.list_specialists` | List local specialist agents | None |
 | `aksi.calculate` | Restricted arithmetic using the bounded calculator | None |
+| `aksi.verify_digest` | Recompute and compare SHA-256 for text; integrity only, not truth or authorship | None |
 | `aksi.ask` | Ask the local specialist swarm; research may query public Wikipedia | None |
 
 Every tool is declared read-only in its annotations. `aksi.ask` is bounded to 2,000 characters, has a 20-second execution timeout, a concurrency limit of two, and a separate per-client rate limit. All MCP requests have a bounded 16 KiB streaming body reader and per-client rate limiting.
