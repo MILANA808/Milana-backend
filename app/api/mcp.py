@@ -240,10 +240,14 @@ async def mcp_endpoint(request: Request):
 
     method = payload["method"]
     if request.headers.get("mcp-protocol-version") != PROTOCOL_VERSION:
-        return _error(request_id, -32002, "Unsupported MCP protocol version.", 400, {"supported": [PROTOCOL_VERSION]})
+        return _error(request_id, -32022, "Unsupported MCP protocol version.", 400, {"supported": [PROTOCOL_VERSION], "requested": request.headers.get("mcp-protocol-version")})
     meta = (payload.get("params") or {}).get("_meta") if isinstance(payload.get("params"), dict) else None
-    if not isinstance(meta, dict) or meta.get("io.modelcontextprotocol/protocolVersion") != PROTOCOL_VERSION:
-        return _error(request_id, -32020, "Header mismatch: protocol version metadata is missing or does not match.", 400)
+    if (
+        not isinstance(meta, dict)
+        or meta.get("io.modelcontextprotocol/protocolVersion") != PROTOCOL_VERSION
+        or not isinstance(meta.get("io.modelcontextprotocol/clientCapabilities"), dict)
+    ):
+        return _error(request_id, -32602, "params._meta must include the matching protocolVersion and clientCapabilities object.", 400)
     if request.headers.get("mcp-method") != method:
         return _error(request_id, -32020, "Header mismatch: Mcp-Method does not match JSON-RPC method.", 400)
 
@@ -261,10 +265,18 @@ async def mcp_endpoint(request: Request):
     if not await _rate_limit(client_key):
         return _error(request_id, -32004, "MCP request rate limit exceeded.", 429)
 
-    if method == "ping":
-        result: dict[str, Any] = {"_meta": _server_meta()}
+    if method == "server/discover":
+        result: dict[str, Any] = {
+            "resultType": "complete",
+            "supportedVersions": [PROTOCOL_VERSION],
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": SERVER_INFO,
+            "ttlMs": 30000,
+            "cacheScope": "public",
+            "_meta": _server_meta(),
+        }
     elif method == "tools/list":
-        result = {"tools": _tools(), "ttlMs": 30000, "cacheScope": "global", "_meta": _server_meta()}
+        result = {"resultType": "complete", "tools": _tools(), "ttlMs": 30000, "cacheScope": "public", "_meta": _server_meta()}
     elif method == "tools/call":
         name = params.get("name")
         if name not in {tool["name"] for tool in _tools()}:
