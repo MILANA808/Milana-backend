@@ -35,6 +35,30 @@ Every request must include:
 
 The JSON-RPC `params._meta` must include the same protocol version at `io.modelcontextprotocol/protocolVersion`. Header/body mismatch is rejected with HTTP 400 and MCP error `-32020`. Unsupported protocol versions return `UnsupportedProtocolVersionError` (`-32022`) and list the supported version. Each request's `_meta` must include both `io.modelcontextprotocol/protocolVersion` and an object-valued `io.modelcontextprotocol/clientCapabilities`. If an Origin header is present, it must be in `AKSI_MCP_ALLOWED_ORIGINS` (or the configured `AKSI_CORS_ORIGINS`) to prevent DNS-rebinding/browser-origin abuse. Requests without an Origin header are allowed for non-browser MCP clients.
 
+## Discover the server
+
+The current protocol requires `server/discover` for up-front discovery of supported versions, capabilities, and server identity:
+
+```bash
+curl -sS https://aksi-backend-ym4b.onrender.com/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: server/discover' \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "server/discover",
+    "params": {
+      "_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "example-agent", "version": "1.0.0"},
+        "io.modelcontextprotocol/clientCapabilities": {}
+      }
+    }
+  }'
+```
+
 ## Discover tools
 
 ```bash
