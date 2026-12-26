@@ -9,7 +9,7 @@ import json
 import os
 import time
 import uuid
-from collections import defaultdict, deque
+from collections import deque
 from typing import Any, Dict
 
 from fastapi import APIRouter, Request
@@ -23,7 +23,7 @@ _RATE_WINDOW_SECONDS = 60.0
 _RATE_LIMIT = 20
 _MAX_BODY_BYTES = 16_384
 _MAX_TEXT_CHARS = 4_000
-_requests: dict[str, deque[float]] = defaultdict(deque)
+_requests: dict[str, deque[float]] = {}\n_last_prune = 0.0
 
 
 def _agent_base_url() -> str:
@@ -36,8 +36,8 @@ def _agent_card() -> Dict[str, Any]:
         "name": "AKSI",
         "description": (
             "An independent, evidence-aware agent from the AKSI project. "
-            "It uses a no-paid-model specialist runtime, bounded arithmetic, "
-            "and transparent uncertainty labels. It does not execute external actions."
+            "It uses a local no-paid-model specialist runtime and bounded arithmetic. "
+            "Its research skill may query public Wikipedia endpoints. It does not execute external actions."
         ),
         "supportedInterfaces": [{
             "url": f"{base}/a2a",
@@ -60,7 +60,7 @@ def _agent_card() -> Dict[str, Any]:
                 "tags": ["reasoning", "evidence", "analysis", "offline"],
                 "examples": ["Analyze the trade-offs of two approaches."],
                 "inputModes": ["text/plain"],
-                "outputModes": ["text/plain", "application/json"],
+                "outputModes": ["text/plain"],
             },
             {
                 "id": "bounded-arithmetic",
@@ -92,8 +92,17 @@ def _error(request_id: Any, code: int, message: str, status_code: int = 200) -> 
 
 
 def _allow_request(client_key: str) -> bool:
+    global _last_prune
     now = time.monotonic()
-    bucket = _requests[client_key]
+    if now - _last_prune >= _RATE_WINDOW_SECONDS:
+        stale = [key for key, values in _requests.items() if not values or now - values[-1] >= _RATE_WINDOW_SECONDS]
+        for key in stale:
+            _requests.pop(key, None)
+        _last_prune = now
+    if client_key not in _requests and len(_requests) >= 4096:
+        oldest = min(_requests, key=lambda key: _requests[key][-1] if _requests[key] else 0.0)
+        _requests.pop(oldest, None)
+    bucket = _requests.setdefault(client_key, deque())
     while bucket and now - bucket[0] >= _RATE_WINDOW_SECONDS:
         bucket.popleft()
     if len(bucket) >= _RATE_LIMIT:
@@ -150,7 +159,7 @@ async def a2a_rpc(request: Request):
     message = params.get("message") if isinstance(params, dict) else None
     if not isinstance(message, dict):
         return _error(request_id, -32602, "params.message is required.")
-    if message.get("role") not in {"ROLE_USER", "user"}:
+    if message.get("role") != "ROLE_USER":
         return _error(request_id, -32602, "Incoming message role must be ROLE_USER.")
     parts = message.get("parts")
     if not isinstance(parts, list) or not parts:
@@ -158,7 +167,7 @@ async def a2a_rpc(request: Request):
 
     text_parts = []
     for part in parts:
-        if not isinstance(part, dict) or not isinstance(part.get("text"), str):
+        if not isinstance(part, dict) or not isinstance(part.get("text"), str) or any(key in part for key in ("raw", "url", "data")):
             return _error(request_id, -32602, "AKSI currently accepts text parts only.")
         text_parts.append(part["text"])
     user_text = "\n".join(text_parts).strip()
@@ -181,7 +190,7 @@ async def a2a_rpc(request: Request):
             result = await run_swarm(user_text)
             answer = str(result.get("summary") or "AKSI не смогла сформировать ответ.")
             metadata = {
-                "engine": "AKSI offline specialist swarm",
+                "engine": "AKSI specialist swarm (no paid models)",
                 "epistemic": "multi-agent synthesis; not a formal proof",
                 "agents": result.get("agents_run", []),
                 "digest": result.get("digest"),
