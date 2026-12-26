@@ -16,7 +16,9 @@ def test_world_project_create_read_and_list_are_owner_scoped(isolated_world_db):
     project = world_store.create("owner-a", "Nebula", "first world", {"seed": 42, "objects": []})
     assert project["version"] == 1
     assert project["snapshot"] == {"seed": 42, "objects": []}
-    assert len(world_store.list_for_owner("owner-a")) == 1
+    listed = world_store.list_for_owner("owner-a")
+    assert len(listed) == 1
+    assert listed[0]["version"] == project["version"]
     assert world_store.list_for_owner("owner-b") == []
     assert world_store.get(project["id"], "owner-b") is None
 
