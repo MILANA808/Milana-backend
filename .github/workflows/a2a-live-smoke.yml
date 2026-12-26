@@ -111,7 +111,7 @@ jobs:
           import json, os
           result = json.loads(os.environ["LIST_JSON"])["result"]
           tools = {item["name"]: item for item in result["tools"]}
-          assert {"aksi.agent_info","aksi.list_specialists","aksi.calculate","aksi.ask"} <= set(tools)
+          assert {"aksi.agent_info","aksi.list_specialists","aksi.calculate","aksi.verify_digest","aksi.ask"} <= set(tools)
           assert all(item["annotations"]["readOnlyHint"] is True for item in tools.values())
           assert result["cacheScope"] == "public"
           assert result["resultType"] == "complete"
