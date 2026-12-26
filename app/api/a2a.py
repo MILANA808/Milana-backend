@@ -23,7 +23,8 @@ _RATE_WINDOW_SECONDS = 60.0
 _RATE_LIMIT = 20
 _MAX_BODY_BYTES = 16_384
 _MAX_TEXT_CHARS = 4_000
-_requests: dict[str, deque[float]] = {}\n_last_prune = 0.0
+_requests: dict[str, deque[float]] = {}
+_last_prune = 0.0
 
 
 def _agent_base_url() -> str:
