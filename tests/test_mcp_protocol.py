@@ -54,6 +54,16 @@ class MCPProtocolTests(unittest.TestCase):
         self.assertFalse(body["external_write_actions"])
         self.assertFalse(body["paid_models"])
 
+    def test_server_discovery_is_available_and_advertises_capabilities(self):
+        response = _post(self.client, "server/discover")
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["result"]
+        self.assertEqual(result["supportedVersions"], [PROTOCOL])
+        self.assertEqual(result["serverInfo"]["name"], "AKSI")
+        self.assertIn("tools", result["capabilities"])
+        self.assertEqual(result["cacheScope"], "public")
+        self.assertEqual(result["resultType"], "complete")
+
     def test_tools_list_declares_only_read_only_tools(self):
         response = _post(self.client)
         self.assertEqual(response.status_code, 200)
@@ -63,7 +73,8 @@ class MCPProtocolTests(unittest.TestCase):
             "aksi.agent_info", "aksi.list_specialists", "aksi.calculate", "aksi.ask"
         })
         self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in body["tools"]))
-        self.assertEqual(body["cacheScope"], "global")
+        self.assertEqual(body["cacheScope"], "public")
+        self.assertEqual(body["resultType"], "complete")
 
     def test_agent_info_and_specialist_list(self):
         info = _post(self.client, "tools/call", {"name": "aksi.agent_info", "arguments": {}})
@@ -126,7 +137,7 @@ class MCPProtocolTests(unittest.TestCase):
     def test_protocol_and_header_mismatches_are_rejected(self):
         wrong_version = _post(self.client, headers={"MCP-Protocol-Version": "2025-11-25"})
         self.assertEqual(wrong_version.status_code, 400)
-        self.assertEqual(wrong_version.json()["error"]["code"], -32002)
+        self.assertEqual(wrong_version.json()["error"]["code"], -32022)
 
         wrong_method = _post(self.client, headers={"Mcp-Method": "tools/call"})
         self.assertEqual(wrong_method.status_code, 400)
@@ -144,7 +155,7 @@ class MCPProtocolTests(unittest.TestCase):
         headers["Mcp-Method"] = "tools/list"
         response = self.client.post("/mcp", json=request, headers=headers)
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"]["code"], -32020)
+        self.assertEqual(response.json()["error"]["code"], -32602)
 
         missing_accept = _post(self.client, headers={"accept": "application/json"})
         self.assertEqual(missing_accept.status_code, 406)
