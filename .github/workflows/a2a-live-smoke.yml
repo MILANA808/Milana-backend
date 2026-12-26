@@ -1,0 +1,88 @@
+name: AKSI A2A Live Smoke
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/a2a-live-smoke.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/api/a2a.py"
+      - "main.py"
+      - ".github/workflows/a2a-live-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse workflow YAML
+        run: ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/a2a-live-smoke.yml"); puts "workflow YAML parsed"'
+
+  live-a2a:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Wait for deployed A2A endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://aksi-backend-ym4b.onrender.com/api/a2a/status"
+          for attempt in $(seq 1 36); do
+            code="$(curl --silent --show-error --max-time 25 -o /tmp/aksi-status.json -w '%{http_code}' "$url" || true)"
+            if [ "$code" = "200" ]; then
+              echo "A2A status endpoint is reachable."
+              cat /tmp/aksi-status.json
+              exit 0
+            fi
+            echo "Attempt $attempt: HTTP ${code:-no-response}; waiting for Render deployment/cold start."
+            sleep 10
+          done
+          echo "A2A endpoint did not become ready in time."
+          exit 1
+
+      - name: Validate A2A Agent Card
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            https://aksi-backend-ym4b.onrender.com/.well-known/agent-card.json \
+            -o /tmp/agent-card.json
+          python - <<'PY'
+          import json
+          card = json.load(open("/tmp/agent-card.json", encoding="utf-8"))
+          assert card["name"] == "AKSI"
+          interface = card["supportedInterfaces"][0]
+          assert interface["protocolBinding"] == "JSONRPC"
+          assert interface["protocolVersion"] == "1.0"
+          assert interface["url"].endswith("/a2a")
+          assert card["capabilities"]["streaming"] is False
+          print("Agent Card valid:", card["name"], interface["protocolVersion"], interface["url"])
+          PY
+
+      - name: Send safe arithmetic A2A message
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \
+            -H 'content-type: application/json' \
+            -d '{"jsonrpc":"2.0","id":"live-smoke-1","method":"SendMessage","params":{"message":{"messageId":"live-smoke-message-1","role":"ROLE_USER","parts":[{"text":"(125 * 8) / 5","mediaType":"text/plain"}]}}}' \
+            https://aksi-backend-ym4b.onrender.com/a2a)"
+          RESPONSE_JSON="$response" python - <<'PY'
+          import json, os
+          body = json.loads(os.environ["RESPONSE_JSON"])
+          assert body["jsonrpc"] == "2.0"
+          assert body["id"] == "live-smoke-1"
+          message = body["result"]["message"]
+          assert message["role"] == "ROLE_AGENT"
+          assert "200.0" in message["parts"][0]["text"]
+          assert message["metadata"]["paid_models"] is False
+          assert message["metadata"]["side_effects"] is False
+          print("A2A live message passed:", message["parts"][0]["text"])
+          PY
