@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "app/api/a2a.py"
+      - "app/api/mcp.py"
       - "main.py"
       - ".github/workflows/a2a-live-smoke.yml"
   workflow_dispatch:
@@ -78,6 +79,66 @@ jobs:
             https://aksi-backend-ym4b.onrender.com/a2a
           grep -iq '^access-control-allow-origin: https://milana808.github.io' /tmp/cors-headers
           grep -iq '^access-control-allow-headers:.*a2a-version' /tmp/cors-headers
+
+      - name: Validate MCP discovery and public read-only tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="https://aksi-backend-ym4b.onrender.com/mcp"
+          headers=(
+            -H 'content-type: application/json'
+            -H 'accept: application/json, text/event-stream'
+            -H 'MCP-Protocol-Version: 2026-07-28'
+          )
+          discover="$(curl --fail --silent --show-error "${headers[@]}" \
+            -H 'Mcp-Method: server/discover' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"aksi-live-smoke","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' \
+            "$endpoint")"
+          DISCOVER_JSON="$discover" python - <<'PY'
+          import json, os
+          result = json.loads(os.environ["DISCOVER_JSON"])["result"]
+          assert result["supportedVersions"] == ["2026-07-28"]
+          assert result["serverInfo"]["name"] == "AKSI"
+          assert "tools" in result["capabilities"]
+          assert result["resultType"] == "complete"
+          print("MCP server discovery passed.")
+          PY
+          listed="$(curl --fail --silent --show-error "${headers[@]}" \
+            -H 'Mcp-Method: tools/list' \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"aksi-live-smoke","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' \
+            "$endpoint")"
+          LIST_JSON="$listed" python - <<'PY'
+          import json, os
+          result = json.loads(os.environ["LIST_JSON"])["result"]
+          tools = {item["name"]: item for item in result["tools"]}
+          assert {"aksi.agent_info","aksi.list_specialists","aksi.calculate","aksi.ask"} <= set(tools)
+          assert all(item["annotations"]["readOnlyHint"] is True for item in tools.values())
+          assert result["cacheScope"] == "public"
+          assert result["resultType"] == "complete"
+          print("MCP tool catalogue passed:", ", ".join(sorted(tools)))
+          PY
+
+      - name: Execute bounded MCP calculator tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -H 'MCP-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: tools/call' \
+            -H 'Mcp-Name: aksi.calculate' \
+            -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"aksi.calculate","arguments":{"expression":"(125 * 8) / 5"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"aksi-live-smoke","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' \
+            https://aksi-backend-ym4b.onrender.com/mcp)"
+          RESPONSE_JSON="$response" python - <<'PY'
+          import json, os
+          result = json.loads(os.environ["RESPONSE_JSON"])["result"]
+          assert result["resultType"] == "complete"
+          assert result["structuredContent"]["result"] == 200.0
+          assert result["structuredContent"]["paid_models"] is False
+          assert result["structuredContent"]["side_effects"] is False
+          print("MCP calculator passed:", result["structuredContent"]["result"])
+          PY
 
       - name: Send safe arithmetic A2A message
         shell: bash
