@@ -66,12 +66,26 @@ jobs:
           print("Agent Card valid:", card["name"], interface["protocolVersion"], interface["url"])
           PY
 
+      - name: Verify browser CORS preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -D /tmp/cors-headers -o /dev/null \
+            -X OPTIONS \
+            -H 'Origin: https://milana808.github.io' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type,a2a-version' \
+            https://aksi-backend-ym4b.onrender.com/a2a
+          grep -iq '^access-control-allow-origin: https://milana808.github.io' /tmp/cors-headers
+          grep -iq '^access-control-allow-headers:.*a2a-version' /tmp/cors-headers
+
       - name: Send safe arithmetic A2A message
         shell: bash
         run: |
           set -euo pipefail
           response="$(curl --fail --silent --show-error \
             -H 'content-type: application/json' \
+            -H 'A2A-Version: 1.0' \
             -d '{"jsonrpc":"2.0","id":"live-smoke-1","method":"SendMessage","params":{"message":{"messageId":"live-smoke-message-1","role":"ROLE_USER","parts":[{"text":"(125 * 8) / 5","mediaType":"text/plain"}]}}}' \
             https://aksi-backend-ym4b.onrender.com/a2a)"
           RESPONSE_JSON="$response" python - <<'PY'
