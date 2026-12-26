@@ -90,7 +90,7 @@ def list_for_owner(owner_id: str, limit: int = 50) -> list[dict]:
     init()
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, title, description, current_version, created_at, updated_at "
+            "SELECT id, title, description, current_version AS version, created_at, updated_at "
             "FROM world_projects WHERE owner_id = ? ORDER BY updated_at DESC LIMIT ?",
             (str(owner_id), safe_limit),
         ).fetchall()
