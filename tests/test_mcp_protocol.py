@@ -160,11 +160,31 @@ class MCPProtocolTests(unittest.TestCase):
         missing_accept = _post(self.client, headers={"accept": "application/json"})
         self.assertEqual(missing_accept.status_code, 406)
 
-    def test_origin_is_validated(self):
+    def test_origin_is_validated_for_post_and_preflight(self):
         denied = _post(self.client, headers={"Origin": "https://attacker.example"})
         self.assertEqual(denied.status_code, 403)
         allowed = _post(self.client, headers={"Origin": "https://milana808.github.io"})
         self.assertEqual(allowed.status_code, 200)
+
+        denied_preflight = self.client.options(
+            "/mcp",
+            headers={
+                "Origin": "https://attacker.example",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,mcp-protocol-version,mcp-method",
+            },
+        )
+        self.assertEqual(denied_preflight.status_code, 403)
+
+        allowed_preflight = self.client.options(
+            "/mcp",
+            headers={
+                "Origin": "https://milana808.github.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,mcp-protocol-version,mcp-method",
+            },
+        )
+        self.assertEqual(allowed_preflight.status_code, 200)
 
     def test_unknown_method_returns_404(self):
         response = _post(self.client, "resources/list")
