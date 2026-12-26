@@ -1,0 +1,8 @@
+[
+  {"input":{"z":1,"a":[2,1]},"canonical":"{\"a\":[2,1],\"z\":1}"},
+  {"input":{"b":true,"a":null},"canonical":"{\"a\":null,\"b\":true}"},
+  {"input":[3,2,1],"canonical":"[3,2,1]"},
+  {"input":{"a":1e-6},"canonical":"{\"a\":0.000001}"},
+  {"input":{"a":1e-7},"canonical":"{\"a\":1e-7}"},
+  {"input":{"a":1e+21},"canonical":"{\"a\":1e+21}"}
+]

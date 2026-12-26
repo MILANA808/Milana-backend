@@ -20,3 +20,5 @@ scipy>=1.11.0
 # Browser computer-use runtime (install browsers in deployment with: playwright install chromium)
 playwright>=1.45.0
 PyNaCl==1.6.2
+# RFC 8785 JSON Canonicalization Scheme
+rfc8785==0.1.4
