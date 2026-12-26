@@ -32,6 +32,6 @@ jobs:
         run: docker build --pull -f tests/fixtures/chromium-sandbox.Dockerfile -t aksi-chromium-sandbox-poc:test .
       - name: Verify Chromium Linux sandbox as non-root
         run: |
-          docker run --rm --init --network none --cap-drop=ALL \\
-            --security-opt=no-new-privileges \\
+          docker run --rm --init --network none --cap-drop=ALL \
+            --security-opt=no-new-privileges \
             aksi-chromium-sandbox-poc:test
