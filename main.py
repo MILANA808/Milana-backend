@@ -215,7 +215,7 @@ async def arxiv_search(q):
 
 @app.get("/")
 async def root():
-    return {"service":"Milana-backend (AKSI)","version":VERSION,"status":"running","architecture":"AKSI Core","modules":{"core":"app.api.core" in ROUTERS,"web_agent":"app.api.web_agent" in ROUTERS,"internet_gateway":"app.api.web_gateway" in ROUTERS,"browser_agent":"app.api.browser_agent" in ROUTERS,"opportunity_engine":"app.api.opportunity" in ROUTERS,"discovery_runtime":"app.api.discovery" in ROUTERS,"durable_tasks":TASK_STORE_AVAILABLE,"seal_middleware":SEAL_MIDDLEWARE},"try":["GET /health","GET /api/core/runtime","POST /api/agent/tasks","POST /api/discovery/plan","POST /api/discovery/observe","POST /api/opportunity/discover","GET /api/core/tasks/{id}/events","POST /api/core/tasks/{id}/approval"]}
+    return {"service":"Milana-backend (AKSI)","version":VERSION,"status":"running","architecture":"AKSI Core","modules":{"core":"app.api.core" in ROUTERS,"web_agent":"app.api.web_agent" in ROUTERS,"internet_gateway":"app.api.web_gateway" in ROUTERS,"browser_agent":"app.api.browser_agent" in ROUTERS,"opportunity_engine":"app.api.opportunity" in ROUTERS,"discovery_runtime":"app.api.discovery" in ROUTERS,"mcp_server":"app.api.mcp" in ROUTERS,"durable_tasks":TASK_STORE_AVAILABLE,"seal_middleware":SEAL_MIDDLEWARE},"try":["GET /health","GET /api/core/runtime","POST /api/agent/tasks","POST /api/discovery/plan","POST /api/discovery/observe","POST /api/opportunity/discover","POST /mcp","GET /api/mcp/status","GET /api/core/tasks/{id}/events","POST /api/core/tasks/{id}/approval"]}
 
 @app.get("/health")
 async def health():
@@ -250,6 +250,7 @@ async def readiness():
         "internet_gateway": "app.api.web_gateway" in ROUTERS,
         "browser_agent": "app.api.browser_agent" in ROUTERS,
         "discovery_runtime": "app.api.discovery" in ROUTERS,
+        "mcp_server": "app.api.mcp" in ROUTERS,
         "opportunity_engine": "app.api.opportunity" in ROUTERS,
         "durable_tasks": TASK_STORE_AVAILABLE,
     }
