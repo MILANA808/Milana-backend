@@ -15,6 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import ClientDisconnect
 
 from app.core.agents import list_agents, run_swarm
 from app.core.cognitive_runtime import safe_math
@@ -48,7 +49,7 @@ def _server_meta() -> dict[str, Any]:
 
 
 def _text_result(text: str, structured: dict[str, Any] | None = None, is_error: bool = False) -> dict[str, Any]:
-    result: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error, "_meta": _server_meta()}
+    result: dict[str, Any] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": is_error, "_meta": _server_meta()}
     if structured is not None:
         result["structuredContent"] = structured
     return result
@@ -99,10 +100,13 @@ def _tools() -> list[dict[str, Any]]:
 
 async def _read_limited_body(request: Request) -> bytes | None:
     body = bytearray()
-    async for chunk in request.stream():
-        if len(body) + len(chunk) > MAX_BODY_BYTES:
-            return None
-        body.extend(chunk)
+    try:
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_BODY_BYTES:
+                return None
+            body.extend(chunk)
+    except ClientDisconnect:
+        return b""
     return bytes(body)
 
 
