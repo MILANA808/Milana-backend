@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import unittest
 from types import SimpleNamespace
@@ -70,7 +71,7 @@ class MCPProtocolTests(unittest.TestCase):
         body = response.json()["result"]
         names = {tool["name"] for tool in body["tools"]}
         self.assertEqual(names, {
-            "aksi.agent_info", "aksi.list_specialists", "aksi.calculate", "aksi.ask"
+            "aksi.agent_info", "aksi.list_specialists", "aksi.calculate", "aksi.verify_digest", "aksi.ask"
         })
         self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in body["tools"]))
         self.assertEqual(body["cacheScope"], "public")
@@ -105,6 +106,22 @@ class MCPProtocolTests(unittest.TestCase):
             "name": "aksi.calculate", "arguments": {"expression": "2 ** 100000"}
         })
         self.assertTrue(unknown.json()["result"]["isError"])
+
+    def test_verify_digest_checks_integrity_without_claiming_truth(self):
+        payload = "AKSI verified content"
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        valid = _post(self.client, "tools/call", {
+            "name": "aksi.verify_digest", "arguments": {"payload": payload, "sha256": digest}
+        })
+        result = valid.json()["result"]["structuredContent"]
+        self.assertTrue(result["matches"])
+        self.assertFalse(result["side_effects"])
+        self.assertIn("not authorship", result["verification_scope"])
+
+        invalid = _post(self.client, "tools/call", {
+            "name": "aksi.verify_digest", "arguments": {"payload": payload, "sha256": "0" * 64}
+        })
+        self.assertFalse(invalid.json()["result"]["structuredContent"]["matches"])
 
     def test_ask_returns_structured_no_paid_model_result(self):
         fake = {
