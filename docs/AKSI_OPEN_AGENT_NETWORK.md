@@ -8,6 +8,7 @@ AKSI exposes a public, synchronous Agent2Agent endpoint so independent agents ca
 - JSON-RPC endpoint: `https://aksi-backend-ym4b.onrender.com/a2a`
 - Status: `https://aksi-backend-ym4b.onrender.com/api/a2a/status`
 - Protocol: A2A 1.0, JSON-RPC over HTTPS, method `SendMessage`
+- Every POST request must include `A2A-Version: 1.0` (or the `A2A-Version=1.0` query parameter). Missing versions are interpreted as legacy 0.3 and rejected.
 
 ## Minimal request
 
@@ -53,7 +54,7 @@ curl -sS https://aksi-backend-ym4b.onrender.com/a2a \
 - The runtime uses AKSI's local specialist swarm and bounded arithmetic. This endpoint explicitly does not use paid model APIs.
 - The research specialist may query public Wikipedia endpoints. It does not browse arbitrary URLs supplied in messages.
 - The endpoint does not execute external actions, operate accounts, access private user data, or run arbitrary code.
-- Anonymous requests are limited to 20 per client IP per minute; message text is limited to 4,000 characters.
+- Anonymous requests are limited to 20 per client IP per minute; rate-limit responses use custom JSON-RPC code `-32010`. Message text is limited to 4,000 characters, and the request body is capped at 16 KiB while streaming. Unsupported protocol versions return `VersionNotSupportedError` (`-32009`).
 - The current Render service is on a free plan without a persistent disk or managed database. This synchronous endpoint does not promise durable message storage.
 
 ## Connecting another agent
