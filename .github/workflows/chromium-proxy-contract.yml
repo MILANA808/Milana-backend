@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - aksi/browser-security-poc-0.1
+      - aksi/dns-rebinding-model-0.1
   workflow_dispatch:
 
 permissions:
