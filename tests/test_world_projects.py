@@ -50,3 +50,24 @@ def test_world_project_limits_are_bounded(isolated_world_db):
     for i in range(3):
         world_store.create("owner-a", f"World {i}", "", {"seed": i})
     assert len(world_store.list_for_owner("owner-a", limit=2)) == 2
+
+
+def test_world_project_api_uses_authenticated_owner_and_rejects_blank_title(isolated_world_db, monkeypatch):
+    import asyncio
+    from fastapi import HTTPException
+    from app.api import world_projects
+
+    monkeypatch.setattr(world_projects, "require_user", lambda authorization: "owner-a")
+    body = world_projects.WorldProjectCreate(title="  ", snapshot={"seed": 7})
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(world_projects.create_world_project(body, "Bearer session"))
+    assert exc.value.status_code == 422
+
+    body = world_projects.WorldProjectCreate(title="Authenticated world", snapshot={"seed": 7})
+    created = asyncio.run(world_projects.create_world_project(body, "Bearer session"))
+    assert created["project"]["title"] == "Authenticated world"
+
+    monkeypatch.setattr(world_projects, "require_user", lambda authorization: "owner-b")
+    with pytest.raises(HTTPException) as hidden:
+        asyncio.run(world_projects.read_world_project(created["project"]["id"], "Bearer other"))
+    assert hidden.value.status_code == 404
