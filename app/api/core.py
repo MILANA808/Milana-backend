@@ -9,7 +9,7 @@ from app.api.route_auth import require_user, require_task_owner
 from app.task_store import get as load_task, export_owner as export_owned_tasks, restore_owner as restore_owned_tasks
 from app.approval import request_approval as create_approval, grant_approval as grant_token, revoke_approval as revoke_token, public_approvals, consume_approval
 router=APIRouter(prefix="/api/core",tags=["AKSI Core"])
-MODULES=["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_agent","app.api.browser_agent","app.api.core"]
+MODULES=["aksi.api","app.api_phase1","app.api.chat","app.api.admin","app.api.identity","app.api.agents","app.api.web_agent","app.api.browser_agent","app.api.core","app.api.mcp"]
 def now(): return datetime.now(timezone.utc).isoformat()
 class TaskBackupBody(BaseModel):
     format: str = Field(max_length=40)
