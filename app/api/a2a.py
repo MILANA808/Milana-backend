@@ -116,7 +116,12 @@ async def _read_limited_body(request: Request) -> bytes | None:
 
 def _supports_a2a_version(version: str) -> bool:
     parts = version.split(".")
-    return len(parts) >= 2 and parts[0] == "1" and parts[1] == "0"
+    return (
+        len(parts) in (2, 3)
+        and all(part.isdigit() for part in parts)
+        and parts[0] == "1"
+        and parts[1] == "0"
+    )
 
 
 def _allow_request(client_key: str) -> bool:
