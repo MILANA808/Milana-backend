@@ -159,6 +159,29 @@ jobs:
             https://aksi-backend-ym4b.onrender.com/mcp || true)"
           test "$denied" = "403"
 
+      - name: Execute deterministic MCP digest verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="AKSI verified content"
+          digest="$(printf '%s' "$payload" | sha256sum | cut -d' ' -f1)"
+          response="$(curl --fail --silent --show-error \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -H 'MCP-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: tools/call' \
+            -H 'Mcp-Name: aksi.verify_digest' \
+            -d "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"aksi.verify_digest\",\"arguments\":{\"payload\":\"$payload\",\"sha256\":\"$digest\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"aksi-live-smoke\",\"version\":\"1.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}" \
+            https://aksi-backend-ym4b.onrender.com/mcp)"
+          RESPONSE_JSON="$response" python - <<'PY'
+          import json, os
+          result = json.loads(os.environ["RESPONSE_JSON"])["result"]
+          assert result["structuredContent"]["matches"] is True
+          assert result["structuredContent"]["side_effects"] is False
+          assert "integrity only" in result["structuredContent"]["verification_scope"]
+          print("MCP digest verification passed.")
+          PY
+
       - name: Send safe arithmetic A2A message
         shell: bash
         run: |
