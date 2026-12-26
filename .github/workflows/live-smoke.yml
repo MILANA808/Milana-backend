@@ -54,16 +54,16 @@ jobs:
                   if health.get("status") != "healthy":
                       raise RuntimeError(f"/health contract mismatch: {health}")
                   signing_key_mode = health.get("signing_key_mode")
-              if signing_key_mode not in {"environment", "file"}:
+                  if signing_key_mode not in {"environment", "file"}:
+                      print(
+                          "AKSI SIGNING IDENTITY NOT PERSISTENT: "
+                          f"signing_key_mode={signing_key_mode!r}; expected environment or file"
+                      )
+                      sys.exit(1)
                   print(
-                      "AKSI SIGNING IDENTITY NOT PERSISTENT: "
-                      f"signing_key_mode={signing_key_mode!r}; expected environment or file"
+                      f"PASS /health version={health.get('version')} "
+                      f"signing_key_mode={signing_key_mode}"
                   )
-                  sys.exit(1)
-              print(
-                  f"PASS /health version={health.get('version')} "
-                  f"signing_key_mode={signing_key_mode}"
-              )
                   break
               except Exception as exc:
                   print(f"WAKE-UP FAILED: {type(exc).__name__}: {str(exc)[:300]}")
