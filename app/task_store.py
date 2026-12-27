@@ -1,4 +1,4 @@
-"""Durable SQLite task store for AKSI Infinity/Core."""
+"""AKSI task store using the configured SQLite or PostgreSQL backend."""
 from __future__ import annotations
 import json, os
 from datetime import datetime, timezone
