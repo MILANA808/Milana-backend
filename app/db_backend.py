@@ -30,7 +30,7 @@ def _postgres_sql(statement: str) -> str:
         flags=re.IGNORECASE,
     )
     statement = re.sub(
-        r"\\bexpires_at\\s+REAL\\b",
+        r"\bexpires_at\s+REAL\b",
         "expires_at DOUBLE PRECISION",
         statement,
         flags=re.IGNORECASE,
