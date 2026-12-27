@@ -5,10 +5,11 @@ import hashlib
 import hmac
 import os
 import secrets
-import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+
+from app import db_backend
 
 DB_PATH = os.getenv("AKSI_SQLITE", "aksi_phase1.db")
 SEED = os.getenv("RESONANCE_SEED", "Alfiya_AKSI_DIMAX_v3_2026")
@@ -59,13 +60,8 @@ def _verify_pw(password: str, salt: str, stored_hash: str) -> tuple[bool, bool]:
 
 @contextmanager
 def connect():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    try:
+    with db_backend.connect(DB_PATH) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def init_db() -> None:
@@ -130,8 +126,10 @@ def register_user(username: str, password: str, email: str = "") -> Dict[str, An
                 "INSERT INTO users (id, username, password_hash, salt, email, did, created_at) VALUES (?,?,?,?,?,?,?)",
                 (uid, username, _hash_pw(password, salt), salt, email, did, _utc()),
             )
-        except sqlite3.IntegrityError:
-            raise ValueError("username taken")
+        except Exception as exc:
+            if db_backend.is_unique_violation(exc):
+                raise ValueError("username taken") from exc
+            raise
     return {"id": uid, "username": username, "did": did}
 
 
