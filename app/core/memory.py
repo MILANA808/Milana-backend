@@ -1,8 +1,7 @@
-"""Durable SQLite dialogue memory for AKSI.
+"""Session-scoped AKSI dialogue memory using the configured database backend.
 
-Set AKSI_MEMORY_DB to choose the database path. The default is data/aksi_memory.sqlite3.
-SQLite survives Python process restarts; deployment-level durability still depends on
-the host providing persistent storage at that path.
+Without AKSI_DATABASE_URL/DATABASE_URL this uses AKSI_MEMORY_DB (default:
+data/aksi_memory.sqlite3). SQLite durability still depends on persistent host storage.
 """
 from __future__ import annotations
 
