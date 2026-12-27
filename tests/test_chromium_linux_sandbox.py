@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import pwd
+import subprocess
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -35,6 +36,21 @@ def main() -> int:
         for line in f:
             if line.startswith(("NoNewPrivs:", "Seccomp:", "CapEff:")):
                 print("RUNTIME_DIAGNOSTIC", line.strip(), flush=True)
+
+    try:
+        with open("/proc/self/attr/current", encoding="ascii") as f:
+            print("RUNTIME_DIAGNOSTIC apparmor_profile=" + f.read().strip(), flush=True)
+    except OSError as exc:
+        print(f"RUNTIME_DIAGNOSTIC apparmor_profile: {type(exc).__name__}", flush=True)
+
+    # Probe CLONE_NEWUSER in a child to avoid changing this process namespace.
+    probe = "import ctypes, errno; libc=ctypes.CDLL(None, use_errno=True); r=libc.unshare(0x10000000); e=ctypes.get_errno(); print('USERNS_PROBE=allowed' if r == 0 else 'USERNS_PROBE=denied errno=%d (%s)' % (e, errno.errorcode.get(e, 'UNKNOWN')))"
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=False)
+    print("RUNTIME_DIAGNOSTIC", result.stdout.strip(), flush=True)
+    if result.stderr.strip():
+        print("RUNTIME_DIAGNOSTIC userns_stderr=" + result.stderr.strip(), flush=True)
+    if result.returncode != 0:
+        print(f"RUNTIME_DIAGNOSTIC userns_probe_exit={result.returncode}", flush=True)
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
