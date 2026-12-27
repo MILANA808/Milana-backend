@@ -18,7 +18,7 @@ logger = logging.getLogger("aksi.bootstrap")
 app = FastAPI(title="Milana-backend (AKSI)", description="AKSI Core · sovereign AI · Infinity · browser · evidence · receipt", version=VERSION)
 _origins=[x.strip() for x in os.getenv("AKSI_CORS_ORIGINS","https://milana808.github.io,http://localhost:8000,http://127.0.0.1:8000").split(",") if x.strip()]
 # Explicitly trust the deployed AXI frontend, even with an environment override.
-_origins = list(dict.fromkeys(_origins + ["https://axi-living-universe.onrender.com"]))
+_origins = list(dict.fromkeys(_origins + ["https://milana808.github.io", "https://axi-living-universe.onrender.com"]))
 app.add_middleware(CORSMiddleware,allow_origins=_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
 
 @app.middleware("http")
