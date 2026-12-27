@@ -49,6 +49,7 @@ def test_postgres_backed_auth_world_tasks_and_dialogue_memory(monkeypatch):
     session_id = f"pg-integration-{suffix}"
     memory.append(session_id, "user", "adapter-ok")
     assert memory.history(session_id)[0]["content"] == "adapter-ok"
+    assert memory.stats()["messages"] >= 1
 
     memory.clear(session_id)
     task_store.delete(task_id)
