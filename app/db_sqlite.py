@@ -1,4 +1,4 @@
-"""SQLite MVP for register/login (Phase 1). Swap to PostgreSQL in Phase 2."""
+"""Account, agent, and session persistence through the shared database adapter."""
 from __future__ import annotations
 
 import hashlib
