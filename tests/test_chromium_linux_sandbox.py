@@ -20,6 +20,22 @@ def main() -> int:
     if user.pw_uid != 10001:
         raise AssertionError(f"unexpected runtime uid: {user.pw_uid}")
 
+    # Read-only runtime diagnostics; absence is reported, not treated as proof.
+    for path in (
+        "/proc/sys/kernel/unprivileged_userns_clone",
+        "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+        "/proc/sys/user/max_user_namespaces",
+    ):
+        try:
+            with open(path, encoding="ascii") as f:
+                print(f"RUNTIME_DIAGNOSTIC {path}={f.read().strip()}", flush=True)
+        except OSError as exc:
+            print(f"RUNTIME_DIAGNOSTIC {path}: {type(exc).__name__}", flush=True)
+    with open("/proc/self/status", encoding="ascii") as f:
+        for line in f:
+            if line.startswith(("NoNewPrivs:", "Seccomp:", "CapEff:")):
+                print("RUNTIME_DIAGNOSTIC", line.strip(), flush=True)
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=True,
