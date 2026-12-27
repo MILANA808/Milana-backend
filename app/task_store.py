@@ -1,24 +1,21 @@
-"""Durable SQLite task store for AKSI Infinity/Core."""
+"""AKSI task store using the configured SQLite or PostgreSQL backend."""
 from __future__ import annotations
-import json, os, sqlite3
+import json, os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app import db_backend
+
 DB_PATH = Path(os.getenv("AKSI_TASK_DB", "data/aksi_tasks.sqlite3"))
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 TERMINAL = {"COMPLETED", "FAILED", "STOPPED", "NEEDS_PERMISSION"}
 RECOVERABLE = {"CREATED", "PLANNING", "RESEARCHING", "ANALYZING", "VERIFYING", "RUNNING"}
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, timeout=30)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA busy_timeout=30000")
-    c.execute("PRAGMA journal_mode=WAL")
-    return c
+def _conn():
+    return db_backend.connect(DB_PATH, timeout=30, wal=True)
 
 def init() -> None:
     with _conn() as c:

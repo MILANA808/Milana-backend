@@ -1,4 +1,4 @@
-"""Owner-scoped, versioned world-project storage using AKSI's existing SQLite database."""
+"""Owner-scoped, versioned world-project storage using AKSI's configured database."""
 from __future__ import annotations
 
 import json

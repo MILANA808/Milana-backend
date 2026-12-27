@@ -1,17 +1,17 @@
-"""Durable SQLite dialogue memory for AKSI.
+"""Session-scoped AKSI dialogue memory using the configured database backend.
 
-Set AKSI_MEMORY_DB to choose the database path. The default is data/aksi_memory.sqlite3.
-SQLite survives Python process restarts; deployment-level durability still depends on
-the host providing persistent storage at that path.
+Without AKSI_DATABASE_URL/DATABASE_URL this uses AKSI_MEMORY_DB (default:
+data/aksi_memory.sqlite3). SQLite durability still depends on persistent host storage.
 """
 from __future__ import annotations
 
 import os
-import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Dict, List
+
+from app import db_backend
 
 DB_PATH = Path(os.getenv("AKSI_MEMORY_DB", "data/aksi_memory.sqlite3"))
 MAX_PER_SESSION = 200
@@ -25,12 +25,8 @@ def _require_session_id(session_id: str) -> str:
     return sid
 
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+def _connect():
+    return db_backend.connect(DB_PATH, timeout=30)
 
 
 def init() -> None:

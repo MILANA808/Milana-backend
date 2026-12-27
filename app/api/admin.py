@@ -36,7 +36,7 @@ async def stats(
     _require_admin(authorization, x_admin_token)
     agents = db.list_agents()
     return {
-        "users_note": "sqlite users table",
+        "users_note": "configured relational database",
         "agents": len(agents),
         "eqs": compute_eqs(),
         "did": get_crypto().get_did(),
@@ -50,16 +50,10 @@ async def list_users(
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
 ):
     _require_admin(authorization, x_admin_token)
-    # expose via direct SQL
-    import sqlite3
-    from app.db_sqlite import DB_PATH
-
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        "SELECT id, username, email, did, created_at, last_login, is_active FROM users"
-    ).fetchall()
-    conn.close()
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, username, email, did, created_at, last_login, is_active FROM users"
+        ).fetchall()
     return {"users": [dict(r) for r in rows]}
 
 
@@ -75,16 +69,11 @@ async def block_user(
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
 ):
     _require_admin(authorization, x_admin_token)
-    import sqlite3
-    from app.db_sqlite import DB_PATH
-
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute(
-        "UPDATE users SET is_active=? WHERE id=?",
-        (0 if body.blocked else 1, user_id),
-    )
-    conn.commit()
-    conn.close()
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE users SET is_active=? WHERE id=?",
+            (0 if body.blocked else 1, user_id),
+        )
     return {"ok": True, "user_id": user_id, "blocked": body.blocked}
 
 
