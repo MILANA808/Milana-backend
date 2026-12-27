@@ -26,6 +26,15 @@ def test_postgres_backed_auth_world_tasks_and_dialogue_memory(monkeypatch):
     username = f"pg-{suffix}"
     user = db_sqlite.register_user(username, "correct-horse-battery")
     assert db_sqlite.login_user(username, "correct-horse-battery")["id"] == user["id"]
+    with pytest.raises(ValueError, match="username taken"):
+        db_sqlite.register_user(username, "another-password")
+
+    with db_sqlite.connect() as connection:
+        timestamp_type = connection.execute(
+            "SELECT data_type FROM information_schema.columns "
+            "WHERE table_name = 'auth_sessions' AND column_name = 'expires_at'"
+        ).fetchone()["data_type"]
+    assert timestamp_type == "double precision"
 
     token = f"pg-session-{suffix}"
     db_sqlite.create_session(user["id"], token, time.time() + 60)
