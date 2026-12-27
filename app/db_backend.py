@@ -29,6 +29,12 @@ def _postgres_sql(statement: str) -> str:
         statement,
         flags=re.IGNORECASE,
     )
+    statement = re.sub(
+        r"\\bexpires_at\\s+REAL\\b",
+        "expires_at DOUBLE PRECISION",
+        statement,
+        flags=re.IGNORECASE,
+    )
     return statement.replace("?", "%s")
 
 
