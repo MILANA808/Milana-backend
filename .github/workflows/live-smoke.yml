@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Wake free instance, then probe public API
         env:
-          AKSI_BASE_URL: https://aksi-backend-4v6n.onrender.com
+          AKSI_BASE_URL: https://aksi-backend-ym4b.onrender.com
         run: |
           python - <<'PY'
           import json
@@ -30,6 +30,7 @@ jobs:
           import sys
           import time
           import urllib.request
+          import urllib.error
 
           base = os.environ["AKSI_BASE_URL"].rstrip("/")
 
@@ -88,6 +89,34 @@ jobs:
               print("AKSI LIVE BACKEND: FAILED")
               print(json.dumps(failures, ensure_ascii=False, indent=2))
               sys.exit(1)
+
+          # Read-only authorization boundary: anonymous callers must not list projects.
+          try:
+              get_json("/api/world/projects", timeout=30)
+              raise RuntimeError("anonymous world-project listing unexpectedly succeeded")
+          except urllib.error.HTTPError as exc:
+              if exc.code != 401:
+                  raise RuntimeError(f"anonymous world-project listing returned HTTP {exc.code}, expected 401") from exc
+              print("PASS /api/world/projects rejects anonymous access (HTTP 401)")
+
+          # Browser preflight must allow the deployed AXI frontend for safe project requests.
+          origin = "https://axi-living-universe.onrender.com"
+          preflight = urllib.request.Request(
+              base + "/api/world/projects",
+              method="OPTIONS",
+              headers={
+                  "Origin": origin,
+                  "Access-Control-Request-Method": "POST",
+                  "Access-Control-Request-Headers": "authorization,content-type",
+              },
+          )
+          with urllib.request.urlopen(preflight, timeout=30) as response:
+              if response.headers.get("Access-Control-Allow-Origin") != origin:
+                  raise RuntimeError("CORS allow-origin does not match deployed AXI frontend")
+              methods = response.headers.get("Access-Control-Allow-Methods", "")
+              if "POST" not in methods:
+                  raise RuntimeError("CORS preflight does not allow POST")
+              print("PASS /api/world/projects CORS preflight")
 
           print("AKSI LIVE BACKEND: ALL CHECKS PASSED")
           PY
