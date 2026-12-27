@@ -36,11 +36,12 @@ def main() -> int:
             print(report)
             print("CHROMIUM_SANDBOX_REPORT_END")
 
-            normalized = " ".join(report.lower().split())
-            if "seccomp-bpf sandbox" not in normalized:
-                raise AssertionError("Chromium sandbox diagnostics did not report Seccomp-BPF")
-            if "yes" not in normalized:
-                raise AssertionError("Chromium sandbox diagnostics did not report an enabled sandbox")
+            # Check the value of the specific diagnostic row, not an unrelated
+            # "Yes" elsewhere in the report. Fail closed on unknown formats.
+            import re
+            match = re.search(r"(?im)^\s*Seccomp-BPF sandbox\s*[:\t ]+\s*(Yes|No)\s*$", report)
+            if not match or match.group(1).lower() != "yes":
+                raise AssertionError("Seccomp-BPF sandbox is not explicitly enabled")
         finally:
             browser.close()
 
