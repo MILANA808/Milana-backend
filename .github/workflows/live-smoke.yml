@@ -103,24 +103,50 @@ jobs:
                   raise RuntimeError(f"anonymous world-project listing returned HTTP {exc.code}, expected 401") from exc
               print("PASS /api/world/projects rejects anonymous access (HTTP 401)")
 
-          # Browser preflight must allow the deployed AXI frontend for safe project requests.
-          origin = "https://axi-living-universe.onrender.com"
-          preflight = urllib.request.Request(
-              base + "/api/world/projects",
-              method="OPTIONS",
-              headers={
-                  "Origin": origin,
-                  "Access-Control-Request-Method": "POST",
-                  "Access-Control-Request-Headers": "authorization,content-type",
-              },
-          )
-          with urllib.request.urlopen(preflight, timeout=30) as response:
-              if response.headers.get("Access-Control-Allow-Origin") != origin:
-                  raise RuntimeError("CORS allow-origin does not match deployed AXI frontend")
-              methods = response.headers.get("Access-Control-Allow-Methods", "")
-              if "POST" not in methods:
-                  raise RuntimeError("CORS preflight does not allow POST")
-              print("PASS /api/world/projects CORS preflight")
+          # Verify the canonical AXI frontend on every run. On push to main, also verify
+          # the public GitHub Pages frontend used by the primary AKSI MATRIX chat.
+          origins = ["https://axi-living-universe.onrender.com"]
+          if os.environ.get("GITHUB_EVENT_NAME") == "push":
+              origins.append("https://milana808.github.io")
+
+          for origin in origins:
+              last_error = None
+              for attempt in range(18):
+                  try:
+                      status_req = urllib.request.Request(
+                          base + "/api/chat/status",
+                          headers={"Origin": origin, "Accept": "application/json"},
+                      )
+                      with urllib.request.urlopen(status_req, timeout=30) as response:
+                          if response.headers.get("Access-Control-Allow-Origin") != origin:
+                              raise RuntimeError("GET /api/chat/status CORS origin mismatch")
+                          status_payload = json.loads(response.read().decode("utf-8"))
+                          if status_payload.get("mode") not in ("offline", "ollama", "auto"):
+                              raise RuntimeError("GET /api/chat/status returned unknown generation mode")
+
+                      preflight = urllib.request.Request(
+                          base + "/api/chat",
+                          method="OPTIONS",
+                          headers={
+                              "Origin": origin,
+                              "Access-Control-Request-Method": "POST",
+                              "Access-Control-Request-Headers": "content-type",
+                          },
+                      )
+                      with urllib.request.urlopen(preflight, timeout=30) as response:
+                          if response.headers.get("Access-Control-Allow-Origin") != origin:
+                              raise RuntimeError("POST /api/chat CORS allow-origin mismatch")
+                          methods = response.headers.get("Access-Control-Allow-Methods", "")
+                          if "POST" not in methods:
+                              raise RuntimeError("POST /api/chat CORS preflight does not allow POST")
+                      print(f"PASS /api/chat CORS and status probe origin={origin}")
+                      break
+                  except Exception as exc:
+                      last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+                      if attempt < 17:
+                          time.sleep(10)
+              else:
+                  raise RuntimeError(f"CORS check failed for {origin}: {last_error}")
 
           print("AKSI LIVE BACKEND: ALL CHECKS PASSED")
           PY
