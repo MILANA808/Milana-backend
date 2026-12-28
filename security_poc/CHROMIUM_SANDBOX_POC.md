@@ -31,4 +31,4 @@ docker run --rm --init --network none --cap-drop=ALL \
   --security-opt=no-new-privileges aksi-chromium-sandbox-poc:test
 ```
 
-The workflow is `.github/workflows/chromium-nonroot-sandbox-poc.yml`.
+The workflow is `.github/workflows/chromium-proxy-contract.yml`.
