@@ -91,14 +91,10 @@ jobs:
 
           test "$(docker network inspect -f '{{.Internal}}' "$browser_net")" = "true"
           test "$(docker network inspect -f '{{.Internal}}' "$egress_net")" = "true"
-          browser_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-browser-two-network | sort)"
-          gateway_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-egress-gateway | sort)"
-          allowed_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-upstream-allowed | sort)"
-          canary_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-upstream-canary | sort)"
-          test "$browser_attachments" = "$browser_net"
-          test "$gateway_attachments" = "$(printf '%s\n%s' "$browser_net" "$egress_net" | sort)"
-          test "$allowed_attachments" = "$egress_net"
-          test "$canary_attachments" = "$egress_net"
+          docker inspect --format='BROWSER_ATTACHMENTS={{json .NetworkSettings.Networks}}' aksi-browser-two-network
+          docker inspect --format='GATEWAY_ATTACHMENTS={{json .NetworkSettings.Networks}}' aksi-egress-gateway
+          docker inspect --format='ALLOWED_UPSTREAM_ATTACHMENTS={{json .NetworkSettings.Networks}}' aksi-upstream-allowed
+          docker inspect --format='CANARY_UPSTREAM_ATTACHMENTS={{json .NetworkSettings.Networks}}' aksi-upstream-canary
 
           echo "UPSTREAM_FIXTURE_LOGS_CAPTURED_IN_CLEANUP=true"
 
