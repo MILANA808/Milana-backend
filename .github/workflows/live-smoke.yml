@@ -1,6 +1,10 @@
 name: AKSI live backend smoke
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/live-smoke.yml
   push:
     branches: [main]
   schedule:
@@ -22,7 +26,7 @@ jobs:
     steps:
       - name: Wake free instance, then probe public API
         env:
-          AKSI_BASE_URL: https://aksi-backend-4v6n.onrender.com
+          AKSI_BASE_URL: https://aksi-backend-ym4b.onrender.com
         run: |
           python - <<'PY'
           import json
