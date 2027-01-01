@@ -122,7 +122,7 @@ separate **internal** bridge networks:
 - Direct-egress evidence: raw TCP connection attempts from the browser
   container to both egress-network fixture IPs must fail; Docker network
   inspection must show the browser attached only to the browser network.
-- Fail-closed evidence: after the gateway's browser-network attachment is removed, a fresh
+- Fail-closed evidence: from a separate internal browser network with no gateway attached, a fresh
   Chromium process must fail to navigate rather than falling back to a direct
   route.
 
@@ -136,7 +136,7 @@ responsible for the production address-classification contract.
 both Docker networks are marked internal, so it does not test public Internet
 egress. It proves the browser-to-gateway network separation, actual Chromium
 proxy traversal, fixture DNS rebinding rejection, peer pin equality, and
-gateway-path-down failure behavior on the tested CI runner. It does not prove a
+no-gateway fail-closed behavior on the tested CI runner. It does not prove a
 deployment-equivalent firewall for a gateway with public Internet access,
 Render kernel/network behavior, Chromium sandbox support, IPv6 routing, HTTPS
 CONNECT in this separate topology, redirects, popups, WebSockets, or the full
