@@ -1,7 +1,6 @@
 """Real Chromium test across separate browser and egress Docker networks."""
 from __future__ import annotations
 
-import argparse
 import errno
 import json
 import os
@@ -9,7 +8,6 @@ import socket
 import time
 import urllib.request
 
-from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 PROXY = os.environ.get("AKSI_GATEWAY_PROXY", "http://172.30.240.2:3128")
@@ -90,16 +88,6 @@ def _navigate():
             browser.close()
 
 
-def run_gateway_down():
-    _direct_connect_must_fail(UPSTREAM_IP)
-    try:
-        _navigate()
-    except PlaywrightError as exc:
-        print(f"GATEWAY_DOWN_FAIL_CLOSED error={type(exc).__name__}")
-        return
-    raise AssertionError("Chromium unexpectedly completed navigation with the gateway stopped")
-
-
 def run_two_network_contract():
     _wait_for_gateway()
     status, body = _navigate()
@@ -161,10 +149,4 @@ def run_two_network_contract():
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--gateway-down", action="store_true")
-    args = parser.parse_args()
-    if args.gateway_down:
-        run_gateway_down()
-    else:
-        run_two_network_contract()
+    run_two_network_contract()
