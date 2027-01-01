@@ -35,12 +35,13 @@ jobs:
           image=aksi-chromium-network-isolation:test
           browser_net=aksi-browser-net
           egress_net=aksi-egress-net
+          no_gateway_net=aksi-browser-no-gateway-net
           cleanup() {
             for container in aksi-browser-gateway-down aksi-browser-two-network aksi-egress-gateway aksi-upstream-canary aksi-upstream-allowed; do
               docker logs "$container" 2>/dev/null || true
               docker rm -f "$container" >/dev/null 2>&1 || true
             done
-            docker network rm "$browser_net" "$egress_net" >/dev/null 2>&1 || true
+            docker network rm "$browser_net" "$egress_net" "$no_gateway_net" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
 
@@ -105,11 +106,10 @@ jobs:
           fi
           test "$(docker logs aksi-upstream-allowed 2>&1 | grep -c 'UPSTREAM_REQUEST' || true)" -eq 1
 
-          docker network disconnect -f "$browser_net" aksi-egress-gateway
-          docker inspect --format='GATEWAY_NETWORKS_AFTER_DISCONNECT={{json .NetworkSettings.Networks}}' aksi-egress-gateway
-          echo "GATEWAY_BROWSER_NETWORK_DISCONNECTED=true"
-          docker run --name aksi-browser-gateway-down --network "$browser_net" \
+          docker network create --driver bridge --internal --subnet 172.30.242.0/24 "$no_gateway_net"
+          echo "NO_GATEWAY_BROWSER_NETWORK_CREATED=true"
+          docker run --name aksi-browser-gateway-down --network "$no_gateway_net" --ip 172.30.242.10 \
             --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=256 --memory=2g --shm-size=1g \
-            -e AKSI_GATEWAY_PROXY=http://172.30.240.2:3128 \
+            -e AKSI_GATEWAY_PROXY=http://172.30.242.2:3128 \
             -e AKSI_UPSTREAM_IP=172.30.241.10 \
             "$image" python /app/tests/fixtures/test_gateway_down.py
