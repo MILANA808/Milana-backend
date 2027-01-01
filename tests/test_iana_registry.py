@@ -74,6 +74,32 @@ class IanaRegistryTests(unittest.TestCase):
         with self.assertRaises(RegistryFormatError):
             IanaSpecialPurposeRegistry.from_csv("Address Block,Name\n8.8.8.0/24,public\n")
 
+    def test_duplicate_required_header_fails_closed(self):
+        csv_text = """Address Block,Destination,Globally Reachable,Destination
+8.8.8.0/24,True,True,False
+"""
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
+    def test_duplicate_optional_header_fails_closed(self):
+        csv_text = """Address Block,Name,Destination,Globally Reachable,Name
+8.8.8.0/24,Public,True,True,Shadow
+"""
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
+    def test_blank_header_name_fails_closed(self):
+        csv_text = """Address Block,Destination,Globally Reachable,
+8.8.8.0/24,True,True,extra
+"""
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
+    def test_malformed_csv_quoting_fails_closed(self):
+        csv_text = 'Address Block,Destination,Globally Reachable\n"8.8.8.0/24,True,True\n'
+        with self.assertRaises(RegistryFormatError):
+            IanaSpecialPurposeRegistry.from_csv(csv_text)
+
     def test_conflicting_duplicate_prefix_fails_closed(self):
         csv_text = """Address Block,Destination,Globally Reachable
 8.8.8.0/24,True,True

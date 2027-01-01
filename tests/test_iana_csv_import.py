@@ -63,6 +63,16 @@ class IanaCsvImportTests(unittest.TestCase):
         with self.assertRaises(SourceCSVError):
             normalize_iana_csv(raw, "ipv4")
 
+    def test_blank_header_name_is_rejected(self):
+        raw = b"Address Block,Destination,Globally Reachable,\\n"
+        with self.assertRaises(SourceCSVError):
+            normalize_iana_csv(raw, "ipv4")
+
+    def test_whitespace_duplicate_header_is_rejected(self):
+        raw = b"Address Block,Destination, Destination ,Globally Reachable\\n"
+        with self.assertRaises(SourceCSVError):
+            normalize_iana_csv(raw, "ipv4")
+
     def test_extra_csv_fields_are_rejected(self):
         raw = (HEADER + "8.8.8.0/24,Example,True,True,extra\r\n").encode()
         with self.assertRaises(SourceCSVError):
