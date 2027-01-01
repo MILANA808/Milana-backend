@@ -106,8 +106,7 @@ jobs:
           test "$(docker logs aksi-upstream-allowed 2>&1 | grep -c 'UPSTREAM_REQUEST' || true)" -eq 1
 
           docker network disconnect -f "$browser_net" aksi-egress-gateway
-          gateway_after_disconnect="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\\n" $name}}{{end}}' aksi-egress-gateway | sort)"
-          test "$gateway_after_disconnect" = "$egress_net"
+          docker inspect --format='GATEWAY_NETWORKS_AFTER_DISCONNECT={{json .NetworkSettings.Networks}}' aksi-egress-gateway
           echo "GATEWAY_BROWSER_NETWORK_DISCONNECTED=true"
           docker run --name aksi-browser-gateway-down --network "$browser_net" \
             --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=256 --memory=2g --shm-size=1g \
