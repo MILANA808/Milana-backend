@@ -58,7 +58,17 @@ jobs:
                   health = get_json("/health", timeout=120)
                   if health.get("status") != "healthy":
                       raise RuntimeError(f"/health contract mismatch: {health}")
-                  print(f"PASS /health version={health.get('version')}")
+                  signing_key_mode = health.get("signing_key_mode")
+                  if signing_key_mode not in {"environment", "file"}:
+                      print(
+                          "AKSI SIGNING IDENTITY NOT PERSISTENT: "
+                          f"signing_key_mode={signing_key_mode!r}; expected environment or file"
+                      )
+                      sys.exit(1)
+                  print(
+                      f"PASS /health version={health.get('version')} "
+                      f"signing_key_mode={signing_key_mode}"
+                  )
                   break
               except Exception as exc:
                   print(f"WAKE-UP FAILED: {type(exc).__name__}: {str(exc)[:300]}")
@@ -68,7 +78,10 @@ jobs:
                   time.sleep(20)
 
           checks = {
-              "/ready": lambda d: d.get("ready") is True,
+              "/ready": lambda d: (
+                  d.get("ready") is True
+                  and d.get("signing_key_mode") in {"environment", "file"}
+              ),
               "/aksi/cluster/status": lambda d: d.get("kind") == "classical-cpu-simulation",
               "/api/core/runtime": lambda d: d.get("ok") is True,
               "/api/identity": lambda d: (
