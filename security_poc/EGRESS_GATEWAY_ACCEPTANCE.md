@@ -98,3 +98,50 @@ Record:
 - gateway decision log and independently captured peer observations.
 
 Do not record credentials, cookies, approval tokens, or user page contents.
+
+
+## First two-network CI proof (bounded fixture topology)
+
+The Chromium proxy workflow now includes a disposable Docker topology with two
+separate **internal** bridge networks:
+
+- Browser container: attached only to `aksi-browser-net`.
+- Gateway container: attached to both `aksi-browser-net` and
+  `aksi-egress-net`; its proxy and read-only test-control endpoint bind only
+  to the browser-side interface.
+- Two upstream fixtures: attached only to `aksi-egress-net` (one allowlisted
+  origin and one DNS-rebinding canary).
+- Controlled DNS: a real UDP DNS-wire fixture returns the allowlisted fixture
+  IP for the first request and the canary IP for the next request.
+- Real Chromium: the browser reaches the allowlisted origin through the
+  gateway, verifies the preserved HTTP Host and the gateway source address,
+  then confirms that the rebound answer receives HTTP 403 and opens no second
+  upstream socket.
+- Peer evidence: the proxy records the literal planned IP and the actual
+  `getpeername()` peer; the test requires them to match.
+- Direct-egress evidence: raw TCP connection attempts from the browser
+  container to both egress-network fixture IPs must fail; Docker network
+  inspection must show the browser attached only to the browser network.
+- Fail-closed evidence: after the gateway container is stopped, a fresh
+  Chromium process must fail to navigate rather than falling back to a direct
+  route.
+
+The test policy is deliberately replaced **inside the disposable gateway
+process only** with an exact one-IP fixture allowlist. This permits the private
+Docker fixture address and rejects the separate canary address. It is not the
+production public-IP/IANA policy. The existing offline policy tests remain
+responsible for the production address-classification contract.
+
+**Evidence boundary:** this topology is hermetic and uses only local containers;
+both Docker networks are marked internal, so it does not test public Internet
+egress. It proves the browser-to-gateway network separation, actual Chromium
+proxy traversal, fixture DNS rebinding rejection, peer pin equality, and
+gateway-down failure behavior on the tested CI runner. It does not prove a
+deployment-equivalent firewall for a gateway with public Internet access,
+Render kernel/network behavior, Chromium sandbox support, IPv6 routing, HTTPS
+CONNECT in this separate topology, redirects, popups, WebSockets, or the full
+20-case acceptance matrix. The browser test image still uses the existing
+CI-only `--no-sandbox` launch and makes no sandbox claim.
+
+This is a first reproducible two-network integration checkpoint, not a
+production SSRF acceptance or permission to deploy the PoC.
