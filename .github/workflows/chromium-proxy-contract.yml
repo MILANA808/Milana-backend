@@ -106,8 +106,10 @@ jobs:
           test "$(docker logs aksi-upstream-allowed 2>&1 | grep -c 'UPSTREAM_REQUEST' || true)" -eq 1
 
           docker stop aksi-egress-gateway
+          test "$(docker inspect -f '{{.State.Running}}' aksi-egress-gateway)" = "false"
+          echo "GATEWAY_CONTAINER_STOPPED=true"
           docker run --name aksi-browser-gateway-down --network "$browser_net" \
             --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=256 --memory=2g --shm-size=1g \
             -e AKSI_GATEWAY_PROXY=http://172.30.240.2:3128 \
             -e AKSI_UPSTREAM_IP=172.30.241.10 \
-            "$image" python /app/tests/fixtures/test_two_network_egress.py --gateway-down
+            "$image" python /app/tests/fixtures/test_gateway_down.py
