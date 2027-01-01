@@ -28,3 +28,86 @@ jobs:
           docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
             --pids-limit=256 --memory=2g --shm-size=1g \
             aksi-chromium-network-isolation:test
+      - name: Run disposable two-network browser-to-gateway contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=aksi-chromium-network-isolation:test
+          browser_net=aksi-browser-net
+          egress_net=aksi-egress-net
+          cleanup() {
+            for container in aksi-browser-gateway-down aksi-browser-two-network aksi-egress-gateway aksi-upstream-canary aksi-upstream-allowed; do
+              docker logs "$container" 2>/dev/null || true
+              docker rm -f "$container" >/dev/null 2>&1 || true
+            done
+            docker network rm "$browser_net" "$egress_net" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker image inspect --format='CHROMIUM_TEST_IMAGE={{.Id}}' "$image"
+          docker version --format='DOCKER_SERVER={{.Server.Version}}'
+          uname -a
+          docker network create --driver bridge --internal --subnet 172.30.240.0/24 "$browser_net"
+          docker network create --driver bridge --internal --subnet 172.30.241.0/24 "$egress_net"
+
+          docker run -d --name aksi-upstream-allowed --network "$egress_net" --ip 172.30.241.10 \
+            --cap-drop=ALL --cap-add=NET_BIND_SERVICE --security-opt=no-new-privileges \
+            "$image" python /app/tests/fixtures/egress_upstream.py allowed
+          docker run -d --name aksi-upstream-canary --network "$egress_net" --ip 172.30.241.11 \
+            --cap-drop=ALL --cap-add=NET_BIND_SERVICE --security-opt=no-new-privileges \
+            "$image" python /app/tests/fixtures/egress_upstream.py canary
+          docker run -d --name aksi-egress-gateway --network "$browser_net" --ip 172.30.240.2 \
+            --network-alias aksi-egress-gateway --cap-drop=ALL --security-opt=no-new-privileges \
+            "$image" python /app/tests/fixtures/two_network_gateway.py
+          docker network connect --ip 172.30.241.2 "$egress_net" aksi-egress-gateway
+
+          for attempt in $(seq 1 30); do
+            if docker exec aksi-egress-gateway python -c "import urllib.request; urllib.request.urlopen('http://172.30.240.2:3129/health', timeout=1)" >/dev/null 2>&1 \
+              && docker exec aksi-egress-gateway python -c "import socket; s=socket.create_connection(('172.30.241.10',80),1); s.close()" >/dev/null 2>&1 \
+              && docker exec aksi-egress-gateway python -c "import socket; s=socket.create_connection(('172.30.241.11',80),1); s.close()" >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "gateway or upstream fixture did not become ready"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          echo "BROWSER_NETWORK:"
+          docker network inspect "$browser_net"
+          echo "EGRESS_NETWORK:"
+          docker network inspect "$egress_net"
+          echo "GATEWAY_NETWORK_ATTACHMENTS:"
+          docker inspect --format='{{json .NetworkSettings.Networks}}' aksi-egress-gateway
+
+          docker run --name aksi-browser-two-network --network "$browser_net" \
+            --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=256 --memory=2g --shm-size=1g \
+            -e AKSI_GATEWAY_PROXY=http://172.30.240.2:3128 \
+            -e AKSI_GATEWAY_CONTROL=http://172.30.240.2:3129 \
+            -e AKSI_UPSTREAM_IP=172.30.241.10 -e AKSI_REBOUND_IP=172.30.241.11 \
+            "$image" python /app/tests/fixtures/test_two_network_egress.py
+
+          test "$(docker network inspect -f '{{.Internal}}' "$browser_net")" = "true"
+          test "$(docker network inspect -f '{{.Internal}}' "$egress_net")" = "true"
+          browser_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-browser-two-network | sort)"
+          gateway_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-egress-gateway | sort)"
+          allowed_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-upstream-allowed | sort)"
+          canary_attachments="$(docker inspect -f '{{range $name, $cfg := .NetworkSettings.Networks}}{{printf "%s\n" $name}}{{end}}' aksi-upstream-canary | sort)"
+          test "$browser_attachments" = "$browser_net"
+          test "$gateway_attachments" = "$(printf '%s\n%s' "$browser_net" "$egress_net" | sort)"
+          test "$allowed_attachments" = "$egress_net"
+          test "$canary_attachments" = "$egress_net"
+
+          if docker logs aksi-upstream-canary 2>&1 | grep -q 'UPSTREAM_REQUEST'; then
+            echo "DNS-rebound canary upstream was reached"
+            exit 1
+          fi
+          test "$(docker logs aksi-upstream-allowed 2>&1 | grep -c 'UPSTREAM_REQUEST' || true)" -eq 1
+
+          docker stop aksi-egress-gateway
+          docker run --name aksi-browser-gateway-down --network "$browser_net" \
+            --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=256 --memory=2g --shm-size=1g \
+            -e AKSI_GATEWAY_PROXY=http://172.30.240.2:3128 \
+            -e AKSI_UPSTREAM_IP=172.30.241.10 \
+            "$image" python /app/tests/fixtures/test_two_network_egress.py --gateway-down
