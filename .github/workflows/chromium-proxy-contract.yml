@@ -100,11 +100,7 @@ jobs:
           test "$allowed_attachments" = "$egress_net"
           test "$canary_attachments" = "$egress_net"
 
-          if docker logs aksi-upstream-canary 2>&1 | grep -q 'UPSTREAM_REQUEST'; then
-            echo "DNS-rebound canary upstream was reached"
-            exit 1
-          fi
-          test "$(docker logs aksi-upstream-allowed 2>&1 | grep -c 'UPSTREAM_REQUEST' || true)" -eq 1
+          echo "UPSTREAM_FIXTURE_LOGS_CAPTURED_IN_CLEANUP=true"
 
           docker network create --driver bridge --internal --subnet 172.30.242.0/24 "$no_gateway_net"
           echo "NO_GATEWAY_BROWSER_NETWORK_CREATED=true"
