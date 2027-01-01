@@ -15,7 +15,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from security_poc.egress_contract import build_pinned_connection_plan
+from security_poc.egress_contract import (
+    build_pinned_connection_plan,
+    connected_peer_matches_plan,
+)
 from security_poc.iana_registry import IanaSpecialPurposeRegistry
 from security_poc.pinned_tcp import open_pinned_tcp
 
@@ -113,13 +116,19 @@ class _ProxyServer(ThreadingHTTPServer):
             deny_networks=self.deny_networks,
         )
 
-    def record(self, host, port, plan):
+    def record(self, host, port, plan, actual_peer):
+        actual_peer_ip, actual_peer_port = actual_peer[0], actual_peer[1]
         with self.observations_lock:
             self.observations.append({
                 "hostname": host,
                 "port": port,
                 "connect_ip": plan.connect_ip,
                 "approved_addresses": list(plan.approved_addresses),
+                "actual_peer_ip": actual_peer_ip,
+                "actual_peer_port": actual_peer_port,
+                "peer_matches_plan": connected_peer_matches_plan(
+                    plan, actual_peer_ip,
+                ),
             })
 
 
@@ -147,7 +156,7 @@ class _PinnedProxyHandler(BaseHTTPRequestHandler):
             deny_networks=self.server.deny_networks,
             timeout=8,
         )
-        self.server.record(host, port, plan)
+        self.server.record(host, port, plan, upstream.getpeername())
         return upstream
 
     def do_CONNECT(self):
