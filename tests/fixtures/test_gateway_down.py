@@ -1,4 +1,4 @@
-"""Verify Chromium fails closed when the separate egress gateway is stopped."""
+"""Verify Chromium fails closed when its browser-to-gateway network path is removed."""
 from __future__ import annotations
 
 import os
@@ -48,7 +48,7 @@ def main():
                     page.goto(URL, wait_until="domcontentloaded", timeout=7000)
                 except PlaywrightError as exc:
                     print(
-                        f"GATEWAY_DOWN_FAIL_CLOSED navigation_error={type(exc).__name__}",
+                        f"GATEWAY_PATH_DOWN_FAIL_CLOSED navigation_error={type(exc).__name__}",
                         flush=True,
                     )
                 else:
